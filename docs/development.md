@@ -20,7 +20,26 @@ Use `npm run dev` for a browser layout preview. Desktop features such as system 
 | `npm run test:rust`                                      | Run locked Rust tests                                     |
 | `npm run tauri -- build --debug --no-bundle -- --locked` | Build the desktop executable                              |
 
-CI checks pull requests and pushes to `main` on Windows and macOS with npm and Rust caches. macOS CI and release packages use `macos-latest` on Apple Silicon. Release builds run the same checks before signing the installer. The test suite covers application behavior with fixtures and local test services. Live provider quality and native UI behavior need separate verification.
+CI checks pull requests and pushes to `main` on Windows, macOS, and Ubuntu 24.04 with npm and Rust caches. macOS CI and release packages use `macos-latest` on Apple Silicon. Release builds run the same checks before signing the installer. The test suite covers application behavior with fixtures and local test services. Live provider quality and native UI behavior need separate verification.
+
+## Linux
+
+Linux can build the Tauri desktop app for development and run the same checks as CI. System audio capture and microphone recording are currently available on Windows and macOS. On Linux, starting a live session returns an audio capture error.
+
+Install Node.js 24 with npm, stable Rust with Clippy and rustfmt, and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). On CachyOS or Arch Linux, install the system packages with pacman.
+
+```sh
+sudo pacman -S --needed base-devel npm webkit2gtk-4.1 dbus xdotool openssl libayatana-appindicator librsvg xdg-utils
+```
+
+On Ubuntu 24.04, install the development headers and libraries with apt.
+
+```sh
+sudo apt update
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
+```
+
+Run `npm ci` and `npm run check` from the repository root. Use `npm run tauri dev` in a desktop session or build the executable with the command above. Saving provider keys requires a running, unlocked Secret Service keyring. Opening saved sources and the data directory uses `xdg-open`.
 
 ## Dependency maintenance
 

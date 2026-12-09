@@ -15,6 +15,7 @@ const CAPTURE_DENIED: &str =
 
 type PacketCallback = unsafe extern "C" fn(*mut std::ffi::c_void, i32, *const u8, usize) -> i32;
 type StateCallback = unsafe extern "C" fn(*mut std::ffi::c_void) -> i32;
+type PacketHandler<'a> = dyn FnMut(&[u8], Option<u64>) -> Result<bool, &'static str> + 'a;
 
 unsafe extern "C" {
     fn livecap_request_audio_access(include_microphone: i32) -> i32;
@@ -45,7 +46,7 @@ struct Capture<'a> {
     stop: Arc<AtomicBool>,
     ready: Option<oneshot::Sender<()>>,
     audio: Arc<AudioFeed>,
-    on_packet: &'a mut dyn FnMut(&[u8]) -> Result<(), &'static str>,
+    on_packet: &'a mut PacketHandler<'a>,
     error: Option<&'static str>,
     finished: bool,
     mixer: Option<Mixer>,
@@ -65,10 +66,7 @@ impl Capture<'_> {
                 2 => {
                     let generation = mixer.generation();
                     let mixed = mixer.render();
-                    self.finished =
-                        !self
-                            .audio
-                            .forward_mixed(&mixed, generation, &mut self.on_packet)?;
+                    self.finished = !(self.on_packet)(&mixed, Some(generation))?;
                     Ok(())
                 }
                 _ => Err("无法识别音频采集来源。"),
@@ -81,7 +79,7 @@ impl Capture<'_> {
     }
 
     fn packet(&mut self, packet: &[u8]) -> Result<(), &'static str> {
-        self.finished = !self.audio.forward(packet, &mut self.on_packet)?;
+        self.finished = !(self.on_packet)(packet, None)?;
         Ok(())
     }
 }
@@ -136,7 +134,7 @@ pub fn capture(
     stop: Arc<AtomicBool>,
     ready_tx: oneshot::Sender<()>,
     audio: Arc<AudioFeed>,
-    mut on_packet: impl FnMut(&[u8]) -> Result<(), &'static str>,
+    mut on_packet: impl FnMut(&[u8], Option<u64>) -> Result<bool, &'static str>,
 ) -> Result<(), &'static str> {
     if stop.load(Ordering::Acquire) {
         return Ok(());
@@ -186,15 +184,17 @@ mod tests {
         let (sender, mut packets) = mpsc::channel(8);
         let feed = Arc::new(AudioFeed::new(sender));
         let mut recorded = Vec::new();
-        let mut record = |bytes: &[u8]| {
-            recorded.extend_from_slice(bytes);
-            Ok(())
+        let mut forward = |bytes: &[u8], generation| {
+            feed.forward(bytes, generation, |bytes| {
+                recorded.extend_from_slice(bytes);
+                Ok(())
+            })
         };
         let mut state = Capture {
             stop: Arc::new(AtomicBool::new(false)),
             ready: None,
             audio: feed.clone(),
-            on_packet: &mut record,
+            on_packet: &mut forward,
             error: None,
             finished: false,
             mixer: Some(Mixer::new(100)),
@@ -245,15 +245,18 @@ mod tests {
         let (audio, mut packets) = mpsc::channel(1);
         let (ready, _) = oneshot::channel();
         let mut recorded = Vec::new();
-        let mut record = |bytes: &[u8]| {
-            recorded.extend_from_slice(bytes);
-            Ok(())
+        let feed = Arc::new(AudioFeed::new(audio));
+        let mut forward = |bytes: &[u8], generation| {
+            feed.forward(bytes, generation, |bytes| {
+                recorded.extend_from_slice(bytes);
+                Ok(())
+            })
         };
         let mut state = Capture {
             stop: Arc::new(AtomicBool::new(false)),
             ready: Some(ready),
-            audio: Arc::new(AudioFeed::new(audio)),
-            on_packet: &mut record,
+            audio: feed.clone(),
+            on_packet: &mut forward,
             error: None,
             finished: false,
             mixer: None,
@@ -269,12 +272,13 @@ mod tests {
     fn closed_consumer_stops_capture() {
         let (audio, packets) = mpsc::channel(1);
         drop(packets);
-        let mut record = |_: &[u8]| Ok(());
+        let feed = Arc::new(AudioFeed::new(audio));
+        let mut forward = |bytes: &[u8], generation| feed.forward(bytes, generation, |_| Ok(()));
         let mut state = Capture {
             stop: Arc::new(AtomicBool::new(false)),
             ready: None,
-            audio: Arc::new(AudioFeed::new(audio)),
-            on_packet: &mut record,
+            audio: feed.clone(),
+            on_packet: &mut forward,
             error: None,
             finished: false,
             mixer: None,
@@ -289,13 +293,13 @@ mod tests {
         let (ready_tx, ready_rx) = oneshot::channel();
         drop(ready_rx);
         let stop = Arc::new(AtomicBool::new(false));
-        let mut record =
-            |_: &[u8]| -> Result<(), &'static str> { panic!("must not deliver audio") };
+        let mut forward =
+            |_: &[u8], _| -> Result<bool, &'static str> { panic!("must not deliver audio") };
         let mut state = Capture {
             stop: stop.clone(),
             ready: Some(ready_tx),
             audio: Arc::new(AudioFeed::new(audio)),
-            on_packet: &mut record,
+            on_packet: &mut forward,
             error: None,
             finished: false,
             mixer: None,
@@ -317,12 +321,12 @@ mod tests {
     #[test]
     fn recorder_failure_is_preserved_across_native_callback() {
         let (audio, _packets) = mpsc::channel(1);
-        let mut record = |_: &[u8]| Err("recording failed");
+        let mut forward = |_: &[u8], _| Err("recording failed");
         let mut state = Capture {
             stop: Arc::new(AtomicBool::new(false)),
             ready: None,
             audio: Arc::new(AudioFeed::new(audio)),
-            on_packet: &mut record,
+            on_packet: &mut forward,
             error: None,
             finished: false,
             mixer: None,

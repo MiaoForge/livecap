@@ -43,6 +43,8 @@ npm run tauri dev
 
 提交前运行 `npm run check`。具体命令和项目约定见[开发指南](docs/development.md)和[仓库说明](AGENTS.md)。
 
+Linux 桌面编译和测试步骤见 [Linux 开发环境](docs/development.md#linux)。实时音频采集目前仅支持 Windows 和 macOS。
+
 ## 许可证
 
 [GNU General Public License v3.0 only](LICENSE)（`GPL-3.0-only`）。

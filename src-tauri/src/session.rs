@@ -584,12 +584,14 @@ async fn run(
             include_microphone,
             capture_stop,
             ready,
-            audio,
-            |packet| {
-                if let Some(writer) = writer.as_mut() {
-                    writer.append(packet)?;
-                }
-                Ok(())
+            audio.clone(),
+            |packet, generation| {
+                audio.forward(packet, generation, |packet| {
+                    if let Some(writer) = writer.as_mut() {
+                        writer.append(packet)?;
+                    }
+                    Ok(())
+                })
             },
         );
         let artifact = writer.map(WavWriter::finish).transpose()?.flatten();

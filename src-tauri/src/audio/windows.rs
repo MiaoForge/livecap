@@ -130,7 +130,7 @@ pub fn capture(
     stop: Arc<AtomicBool>,
     ready: oneshot::Sender<()>,
     audio: Arc<AudioFeed>,
-    mut on_packet: impl FnMut(&[u8]) -> Result<(), &'static str>,
+    mut on_packet: impl FnMut(&[u8], Option<u64>) -> Result<bool, &'static str>,
 ) -> Result<(), &'static str> {
     if stop.load(Ordering::Acquire) {
         return Ok(());
@@ -167,7 +167,7 @@ pub fn capture(
                 }
             }
             if Instant::now() >= next_mix {
-                if !audio.forward_mixed(&mixer.render(), mixer.generation(), &mut on_packet)? {
+                if !on_packet(&mixer.render(), Some(mixer.generation()))? {
                     break;
                 }
                 next_mix += Duration::from_millis(20);
@@ -191,7 +191,7 @@ pub fn capture(
         if stop.load(Ordering::Acquire) {
             break;
         }
-        if !audio.forward(&packet, &mut on_packet)? {
+        if !on_packet(&packet, None)? {
             break;
         }
     }

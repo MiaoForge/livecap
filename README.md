@@ -43,6 +43,8 @@ On macOS 13 or later (Apple Silicon), install Node.js 24, stable Rust, and Xcode
 
 Choose OpenAI or Soniox under **Settings → Connection**, save your API key, and start a subtitle or meeting session.
 
+For Linux desktop builds and tests, see the [Linux development setup](docs/development.md#linux).
+
 ## Documentation
 
 - [Getting started](docs/getting-started.md) covers provider setup, session modes, and data storage.

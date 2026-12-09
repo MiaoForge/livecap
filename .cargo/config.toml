@@ -1,0 +1,4 @@
+[env]
+# A host AWS-LC and OpenSSL can both expose libcrypto. Use the bundled,
+# symbol-prefixed AWS-LC so the linker cannot pick up the wrong library.
+AWS_LC_SYS_USE_SYSTEM = "0"

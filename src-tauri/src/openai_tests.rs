@@ -490,14 +490,14 @@ async fn pause_commits_audio_keeps_connection_alive_and_resumes_without_timeline
         let (tx, mut packets) = mpsc::channel(8);
         let feed = std::sync::Arc::new(crate::audio_feed::AudioFeed::new(tx));
         let speech = [0, 16].repeat(MIN_SAMPLES);
-        feed.forward(&speech, |_| Ok(())).unwrap();
+        feed.forward(&speech, None, |_| Ok(())).unwrap();
         feed.set_paused(true).unwrap();
-        feed.forward(&speech, |_| panic!("paused audio must not be recorded")).unwrap();
+        feed.forward(&speech, None, |_| panic!("paused audio must not be recorded")).unwrap();
         let resumed_feed = feed.clone();
         let resume = tokio::spawn(async move {
             resume_rx.await.unwrap();
             resumed_feed.set_paused(false).unwrap();
-            resumed_feed.forward(&speech, |_| Ok(())).unwrap();
+            resumed_feed.forward(&speech, None, |_| Ok(())).unwrap();
             resumed_feed.set_paused(true).unwrap();
             stop_tx.send(()).unwrap(); // Stopping while paused must drain and complete too.
         });

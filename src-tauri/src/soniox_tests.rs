@@ -246,14 +246,16 @@ async fn paused_session_finalizes_and_keeps_alive_then_resumes_and_stops() {
         .unwrap();
         let (tx, mut packets) = mpsc::channel(8);
         let feed = std::sync::Arc::new(crate::audio_feed::AudioFeed::new(tx));
-        feed.forward(&[1, 2], |_| Ok(())).unwrap();
+        feed.forward(&[1, 2], None, |_| Ok(())).unwrap();
         feed.set_paused(true).unwrap();
-        feed.forward(&[3, 4], |_| panic!("paused audio must not be recorded"))
-            .unwrap();
+        feed.forward(&[3, 4], None, |_| {
+            panic!("paused audio must not be recorded")
+        })
+        .unwrap();
         let resume = tokio::spawn(async move {
             resume_rx.await.unwrap();
             feed.set_paused(false).unwrap();
-            feed.forward(&[5, 6], |_| Ok(())).unwrap();
+            feed.forward(&[5, 6], None, |_| Ok(())).unwrap();
             stop_tx.send(()).unwrap();
         });
         let mut sent_samples = 0;

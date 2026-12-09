@@ -46,29 +46,14 @@ impl AudioFeed {
         Ok(())
     }
 
+    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
     pub fn capture_state(&self) -> Result<(bool, u64), &'static str> {
         let state = self.0.lock().map_err(|_| "无法读取录音状态。")?;
         Ok((state.paused, state.generation))
     }
 
-    pub fn forward_mixed(
-        &self,
-        packet: &[u8],
-        generation: u64,
-        record: impl FnOnce(&[u8]) -> Result<(), &'static str>,
-    ) -> Result<bool, &'static str> {
-        self.forward_inner(packet, Some(generation), record)
-    }
-
+    /// Mixed packets carry the pause generation captured before mixing.
     pub fn forward(
-        &self,
-        packet: &[u8],
-        record: impl FnOnce(&[u8]) -> Result<(), &'static str>,
-    ) -> Result<bool, &'static str> {
-        self.forward_inner(packet, None, record)
-    }
-
-    fn forward_inner(
         &self,
         packet: &[u8],
         generation: Option<u64>,
@@ -99,7 +84,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(8);
         let feed = AudioFeed::new(tx);
         let mut recorded = Vec::new();
-        feed.forward(&[1, 2], |bytes| {
+        feed.forward(&[1, 2], None, |bytes| {
             recorded.extend_from_slice(bytes);
             Ok(())
         })
@@ -107,11 +92,13 @@ mod tests {
         feed.set_paused(true).unwrap();
         feed.set_paused(true).unwrap();
         assert!(
-            feed.forward(&[3, 4], |_| panic!("paused audio must not be recorded"))
-                .unwrap()
+            feed.forward(&[3, 4], None, |_| panic!(
+                "paused audio must not be recorded"
+            ))
+            .unwrap()
         );
         feed.set_paused(false).unwrap();
-        feed.forward(&[5, 6], |bytes| {
+        feed.forward(&[5, 6], None, |bytes| {
             recorded.extend_from_slice(bytes);
             Ok(())
         })
@@ -132,15 +119,15 @@ mod tests {
     fn failed_pause_does_not_change_recording_state() {
         let (tx, mut rx) = mpsc::channel(1);
         let feed = AudioFeed::new(tx);
-        feed.forward(&[1, 2], |_| Ok(())).unwrap();
+        feed.forward(&[1, 2], None, |_| Ok(())).unwrap();
         assert!(feed.set_paused(true).is_err());
         rx.try_recv().unwrap();
-        feed.forward(&[3, 4], |_| Ok(())).unwrap();
+        feed.forward(&[3, 4], None, |_| Ok(())).unwrap();
         assert_eq!(rx.try_recv().unwrap(), Packet::Pcm(vec![3, 4]));
         drop(rx);
         assert!(
             !feed
-                .forward(&[5, 6], |_| panic!("closed stream must not record"))
+                .forward(&[5, 6], None, |_| panic!("closed stream must not record"))
                 .unwrap()
         );
     }
@@ -152,7 +139,7 @@ mod tests {
         feed.set_paused(true).unwrap();
         feed.set_paused(false).unwrap();
         assert!(
-            feed.forward_mixed(&[1, 2], old_generation, |_| panic!(
+            feed.forward(&[1, 2], Some(old_generation), |_| panic!(
                 "stale microphone audio must be discarded"
             ))
             .unwrap()
@@ -161,7 +148,7 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), Packet::Resumed);
         assert!(rx.try_recv().is_err());
         let (_, current_generation) = feed.capture_state().unwrap();
-        feed.forward_mixed(&[3, 4], current_generation, |_| Ok(()))
+        feed.forward(&[3, 4], Some(current_generation), |_| Ok(()))
             .unwrap();
         assert_eq!(rx.try_recv().unwrap(), Packet::Pcm(vec![3, 4]));
     }

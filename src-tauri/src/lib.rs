@@ -1,5 +1,6 @@
 mod audio;
 mod audio_feed;
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 mod audio_mixer;
 mod credentials;
 mod knowledge;
@@ -289,10 +290,14 @@ fn open_shell_item(item: &std::ffi::OsStr) -> Result<(), String> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn open_shell_item(item: &std::ffi::OsStr) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let opener = "/usr/bin/open";
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
     // Pass the validated URI or local path as one argument, without a shell.
-    std::process::Command::new("/usr/bin/open")
+    std::process::Command::new(opener)
         .arg(item)
         .status()
         .map_err(|_| "无法打开所选位置。".to_string())?
