@@ -28,11 +28,11 @@ Release and local packages use an ad-hoc signature without an Apple Developer ID
 
 ## Permissions and credentials
 
-Starting a session explicitly checks and requests system capture permission before connecting to a provider. If the permission check disagrees with the system, Livecap tries a short ScreenCaptureKit audio stream before connecting; it discards the probe audio locally. Grant the system capture prompt. If access is denied, Livecap shows instructions and does not start a session. In **System Settings → Privacy & Security → Screen & System Audio Recording** (called **Screen Recording** on older versions), allow Livecap and restart the app if requested. During development, the permission may be associated with the terminal or development executable; rebuilding or replacing an ad-hoc-signed application can require renewed permission. Meetings with **Record microphone** enabled also request **Privacy & Security → Microphone** access. Subtitle sessions and meetings with that option off do not request or open the microphone. The app includes a microphone usage description and the audio-input signing entitlement; Tauri embeds the usage description for development runs too. Denied microphone access stops startup with instructions; you can grant access and relaunch, or turn the microphone option off.
+Starting a session checks and requests system audio capture permission before connecting to a provider. Grant access under **System Settings → Privacy & Security → Screen & System Audio Recording** (called **Screen Recording** on older macOS versions) and relaunch Livecap if prompted. Meetings with **Meeting microphone** enabled also request **Privacy & Security → Microphone** access.
 
-If Livecap remains blocked after an update even though the permission switch is on, macOS may still be checking an older ad-hoc signature. Quit Livecap, remove its entry from **Screen & System Audio Recording**, and add `/Applications/Livecap.app` again before relaunching. As a targeted troubleshooting alternative, `tccutil reset ScreenCapture com.chenmiaoi.livecap` clears only Livecap's screen capture approval; you must then grant access again. Repeated upgrades can require renewed authorization while releases use ad-hoc signing. The capture probe cannot repair a stale system authorization record.
+If Livecap remains blocked after an update even with the permission switch enabled, macOS may still be matching an older ad-hoc signature. Remove Livecap from **Screen & System Audio Recording** and re-add `/Applications/Livecap.app`, or reset it with `tccutil reset ScreenCapture com.chenmiaoi.livecap` and grant access again.
 
-API keys use macOS Keychain. Settings and meeting data live in `~/Library/Application Support/com.chenmiaoi.livecap/`. Changing output devices or displays during capture requires restarting the session. ScreenCaptureKit requires an available display and an interactive desktop session. Protected media may not permit audio capture.
+API keys are stored in macOS Keychain. Settings and meeting data live in `~/Library/Application Support/com.chenmiaoi.livecap/`. Restart the session after changing output devices or displays. ScreenCaptureKit requires an active display and interactive desktop session.
 
 ## Verification
 
@@ -72,12 +72,10 @@ sh scripts/diagnose-macos-audio.sh --microphone --tone
 
 Speak into the default microphone during the eight-second probe. It reports microphone packet count and peak separately and fails if no nonzero microphone samples arrive. The Swift probe examines the two raw sources; Rust mixer tests verify the combined 20 ms output clock and pause boundaries.
 
-If capture works in the probe but the app stays at “waiting for speech”, inspect the development terminal for errors. A rustls message about ambiguous `ring` and `aws-lc-rs` providers indicates failure before capture starts. Livecap initializes its TLS provider at process startup; completely restart an older running development process after updating. In development builds, unwinding session task panics are converted to errors so normal record persistence and session cleanup can still run.
+If capture works in the probe but the app stays at “waiting for speech”, inspect the development terminal for errors.
 
 ## Keychain authorization
 
-macOS may ask for permission when Livecap first reads an existing provider key. Choose **Always Allow** for a trusted installed copy if you want macOS to remember access for that application; **Allow Once** grants only that read. See [Apple's Keychain access guidance](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26).
+macOS may prompt when Livecap first reads a saved provider key. Choose **Always Allow** for a trusted installed copy to remember access (see [Apple's Keychain access guidance](https://support.apple.com/en-gb/guide/mac-help/kychn002/26/mac/26)).
 
-Livecap reads each provider key at most once after a successful read during one app process, then reuses it in native memory for captions, meetings, knowledge preparation, and record analysis. Concurrent requests share the same read. Saving or deleting a key updates the cache only after the system credential store succeeds. Cached secret allocations are zeroed when replaced or dropped; keys are never returned to the frontend or stored in settings. If access is denied, a subsequent attempt can ask again.
-
-This cache does not replace macOS authorization. A newly rebuilt or updated ad-hoc application can require authorization again, even after **Always Allow** on the previous build. Changing a key directly in Keychain Access requires restarting Livecap to refresh its in-memory copy. Livecap does not modify the item's access-control policy or grant access to other applications.
+Livecap caches each provider key in native memory for the lifetime of the process (zeroed on drop) so macOS only prompts once per launch. Updating or rebuilding an ad-hoc-signed app can require re-authorization; editing a key directly in Keychain Access requires restarting Livecap.

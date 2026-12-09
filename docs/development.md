@@ -53,7 +53,7 @@ The rule floats the subtitle window near the bottom of its monitor, pins it acro
 
 The npm overrides in `package.json` keep Excalidraw 0.18.1 compatible with React 19 through Radix Tabs 1.2.1 and replace vulnerable transitive versions of nanoid, KaTeX, lodash-es, and minimatch. Keep nanoid 3 for Excalidraw and nanoid 5 for the Mermaid converter; their supported module formats differ. Revisit these overrides when upgrading the parent packages. Validate changes with a clean `npm ci`, `npm audit --registry=https://registry.npmjs.org`, `npm run check`, and a browser check of diagram rendering and export.
 
-`MeetingDiagram` imports Excalidraw on demand. Excalidraw and Mermaid ship prebundled modules, including an approximately 1.82 MB minified module that Vite cannot split further. The build therefore uses a 2,000 kB chunk warning budget while retaining warnings above that budget. This budget does not reduce bundle size; review it when upgrading the diagram libraries and keep diagram loading separate from application startup.
+`MeetingDiagram` lazy-loads Excalidraw on demand. Because Excalidraw and Mermaid ship a ~1.82 MB prebundled chunk, `vite.config.ts` sets `chunkSizeWarningLimit: 2000`; revisit this when upgrading diagram dependencies.
 
 See [repository instructions](../AGENTS.md) for contribution conventions and [releases](releases.md) for distribution.
 

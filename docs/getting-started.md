@@ -5,47 +5,33 @@ Build and launch Livecap using the [quick start](../README.md#quick-start). Comp
 ## Start a session
 
 1. Choose **Subtitle** for live captions or **Meeting** for a replayable record.
-2. Choose **Translate to** under **Settings → Language & Translation**. Input speech is detected automatically, including language changes within a session; available languages and recognition quality depend on the provider.
-3. Start the session and review the audio transmission notice. Livecap sends system playback audio to the selected provider. Meetings enable **Meeting microphone** (`会议麦克风`) by default; turn it off under **Settings → General** before starting to capture only system audio. Subtitle mode never opens the microphone. Restart the session after changing playback or input devices.
-4. In Meeting mode, use **Pause meeting** / **Continue meeting** in the app or caption window. Pausing discards new audio before recording and upload; already submitted audio can still return final text. Continuing appends to the same meeting record, with pause time excluded from both recording and transcript positions. You can also stop a paused meeting.
-5. Stop the session from the app or the caption window. Closing the caption window hides it.
+2. Choose **Translate to** under **Settings → Language & Translation**. Input speech is detected automatically.
+3. Start the session and confirm the audio transmission notice. Livecap captures system playback audio; in Meeting mode it also captures the default microphone unless **Meeting microphone** (`会议麦克风`) is turned off under **Settings → General**. Subtitle mode never opens the microphone.
+4. In Meeting mode, use **Pause meeting** / **Continue meeting** in the app or caption window to pause and resume within the same record. Pause time is excluded from both the audio recording and transcript timestamps. (Note: Soniox still bills for connection duration while paused; see its [keepalive docs](https://docs.soniox.com/stt/rt/connection-keepalive).)
+5. Stop the session from the app or caption window. Closing the caption window hides it.
 
-With microphone capture enabled, your voice and system playback are mixed into the same mono stream for transcription and meeting replay. Use headphones to reduce sound from the speakers being picked up again by the microphone. Pause discards both sources and clears pending mixed audio; continuing stays in the same record without replaying buffered audio from the pause.
+When microphone capture is enabled, your voice and system playback are mixed into one mono stream (headphones help avoid speaker echo). Restart the session after changing system audio devices.
 
-On Linux, Livecap records the monitor of the default playback device through PulseAudio or PipeWire's PulseAudio service. To record your voice in a meeting, set a microphone as the default input in your system audio settings. Restart the session after changing the default devices.
+On Linux, Livecap captures the monitor of the default playback device (and optional default microphone) via PulseAudio or PipeWire's PulseAudio service.
 
-Subtitle mode clears audio and text when the session ends and retains usage totals. Meeting mode saves audio and transcript data locally. The record view supports replay, correction, export, and source-linked notes. The OpenAI route can generate meeting notes automatically when enabled.
+Subtitle mode discards audio and text when the session ends while retaining usage totals. Meeting mode saves audio and transcripts locally for replay, editing, export, and AI notes/Q&A.
 
 ## Live meeting workspace
 
-During a meeting, the right pane shows the original transcript with speaker labels and timestamps. The left pane switches between translation and a provisional summary with key points, source links, and a relationship diagram when the conversation supports one. Each transcript pane follows new speech independently; scrolling up pauses following, and **Back to latest** resumes it.
+During a meeting, the right pane displays the original transcript with speaker labels and timestamps, and the left pane switches between translations and a live summary (key points, source timestamps, and a relationship diagram when relevant). Scrolling up pauses auto-follow; click **Back to latest** to resume.
 
-Live summaries use the OpenAI key already stored in the desktop client. They are enabled by default for meetings and can be disabled under **Settings → Knowledge and Storage** before starting. Once there is enough confirmed original speech, updates are coalesced roughly every 30 seconds; shorter passages wait longer. Silence and provisional text do not trigger requests. Updates merge earlier summarized points with new speech, so they are a compact working overview rather than a verbatim record. They incur additional model charges, included in the meeting's analysis usage. Soniox meetings require a separately configured OpenAI key for summaries.
-
-A failed update keeps the previous summary and retries with a delay. Ending the meeting stops new summary requests and lets an already submitted request complete before saving its usage. The last successful live summary is archived with its source timestamps, followed by the normal analysis of the full meeting transcript. If final analysis fails, the archived live summary remains labeled as provisional. Recordings and the full transcript are saved independently of summary success.
+Live summaries use your configured OpenAI key and are enabled by default for meetings (toggle under **Settings → Knowledge and Storage**). They update periodically as confirmed speech accumulates, and are finalized into archived notes when the meeting ends.
 
 ## Knowledge and usage
 
-Use **Knowledge Space** to prepare domain terminology. Preparation reads public sources and can incur model and search charges. The local cache stores entries, source links, and usage. A failed refresh preserves the existing cache. Automatic vocabulary focuses on spoken concepts, product names, and acronyms. Command switches, underscore-style code identifiers, and code expressions are excluded from new entries and filtered from existing caches when loaded. Explicitly saved personal vocabulary remains available.
+Use **Knowledge Space** to build domain terminology libraries from public documentation and reuse them across sessions. You can maintain multiple domain libraries and toggle each independently; all enabled libraries apply to the next session, and preparing a new library can run in the background during an active meeting.
 
-Save multiple domain libraries and enable them independently in **Knowledge Space**. Every enabled library contributes to the next session. Preparing a different domain or focus adds a library; refreshing the same domain and focus updates that library. Existing single-library data is migrated automatically.
-
-Knowledge preparation can run during a meeting or alongside session startup. The active session keeps the knowledge and ASR vocabulary captured when it started; preparing or enabling another library affects the next session without restarting capture. Only one knowledge generation can run at a time.
-
-The **Usage** page shows estimates based on recorded audio and provider-reported usage. Provider invoices determine actual charges.
-
-Errors, warnings, and operation notices appear in the bottom-right notification stack without moving the page. Errors remain until dismissed; warnings and informational notices close automatically and pause while hovered or focused. A failed audio segment that OpenAI reports as unintelligible is skipped while the meeting continues. Other transcription failures distinguish authentication, quota, rate limits, configuration, and service errors when the service supplies a code.
+The **Usage** page displays estimated costs based on recorded audio duration and provider-reported tokens. Refer to provider invoices for actual billing.
 
 ## Local data
 
-Livecap stores settings, terminology, meeting records, and usage in `%LOCALAPPDATA%\com.chenmiaoi.livecap\livecap.sqlite3`. Meeting audio is stored in the adjacent `recordings` directory.
+Livecap stores settings, terminology libraries, meeting records, and usage in `livecap.sqlite3`, with meeting WAV recordings in the sibling `recordings/` folder:
 
-On macOS, local data is stored in `~/Library/Application Support/com.chenmiaoi.livecap/`, with the same database and recordings layout. See [macOS setup](macos.md) for capture permission instructions.
-
-On Linux, local data is stored in `$XDG_DATA_HOME/com.chenmiaoi.livecap/` (defaulting to `~/.local/share/com.chenmiaoi.livecap/`), with the same database and recordings layout.
-
-OpenAI audio is submitted in bounded batches, but those batches are not treated as paragraph boundaries. Completed sentences are finalized separately; unfinished text carries into the next batch so its final translation can include the continuation. Live draft translations can still change. Long gaps, speaker changes, session end, or a safety limit (1,600 characters or 60 seconds) finalize an unfinished passage. Sentence timestamps within an audio batch are estimates. Existing records keep their saved segmentation and translations.
-
-The app keeps a single target language per session. Existing target-language preferences are preserved when upgrading; the old source-language selection is discarded. OpenAI live transcription does not report detected language labels, so those labels remain unset rather than being inferred from settings. Soniox can return detected language metadata. Speech already in the target language is retained.
-
-Pausing keeps the provider connection open to preserve the session. Soniox still charges for the full connection duration, including pauses; see its [connection keepalive documentation](https://docs.soniox.com/stt/rt/connection-keepalive). Pausing is available after a meeting starts listening; subtitle sessions do not expose meeting pause controls.
+- **Windows**: `%LOCALAPPDATA%\com.chenmiaoi.livecap\`
+- **macOS**: `~/Library/Application Support/com.chenmiaoi.livecap/` (see [macOS setup](macos.md))
+- **Linux**: `$XDG_DATA_HOME/com.chenmiaoi.livecap/` (defaults to `~/.local/share/com.chenmiaoi.livecap/`)
