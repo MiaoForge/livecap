@@ -102,7 +102,8 @@ pub(super) fn official_llvm_domain(domain: &str) -> bool {
 }
 
 pub(super) fn restrict_llvm_sources(request: &KnowledgeRequest) -> bool {
-    (official_llvm_domain(&request.domain) || official_llvm_domain(&request.focus))
+    (official_llvm_domain(&request.domain)
+        || official_llvm_domain(&request.focus))
         && request
             .source_urls
             .iter()

@@ -6,7 +6,11 @@ use crate::{
 use rusqlite::params;
 
 impl Storage {
-    pub fn save_subtitle_usage(&self, created_at: &str, usage: Snapshot) -> Result<(), String> {
+    pub fn save_subtitle_usage(
+        &self,
+        created_at: &str,
+        usage: Snapshot,
+    ) -> Result<(), String> {
         let usage = serde_json::to_string(&usage).map_err(|_| STORAGE_ERROR)?;
         self.connection()?
             .execute(
@@ -42,7 +46,8 @@ impl Storage {
                         SessionMode::Subtitle
                     },
                     created_at: row.get(1)?,
-                    usage: json_column(row, 2)?.ok_or(rusqlite::Error::InvalidQuery)?,
+                    usage: json_column(row, 2)?
+                        .ok_or(rusqlite::Error::InvalidQuery)?,
                 })
             })
             .map_err(|_| STORAGE_ERROR)?

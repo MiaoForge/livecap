@@ -153,12 +153,12 @@ impl RecordPatch {
                     id.is_empty()
                         || id.len() > 256
                         || edit.text.len() > 64 * 1024
-                        || edit
-                            .speaker
-                            .as_ref()
-                            .is_some_and(|speaker| speaker.chars().count() > 100)
+                        || edit.speaker.as_ref().is_some_and(|speaker| {
+                            speaker.chars().count() > 100
+                        })
                 })
-                || edits.values().map(|edit| edit.text.len()).sum::<usize>() > 4 * 1024 * 1024
+                || edits.values().map(|edit| edit.text.len()).sum::<usize>()
+                    > 4 * 1024 * 1024
             {
                 return Err("段落校对超过可保存的长度。".into());
             }
@@ -261,7 +261,8 @@ impl RecordingsDirectory {
         const ERROR: &str = "无法读取本地存储用量。";
         let data_directory = self.data_directory()?;
         let database_path = data_directory.join("livecap.sqlite3");
-        let database_bytes = std::fs::metadata(&database_path).map_err(|_| ERROR)?.len();
+        let database_bytes =
+            std::fs::metadata(&database_path).map_err(|_| ERROR)?.len();
         let mut recording_count = 0u64;
         let mut recording_bytes = 0u64;
         for entry in std::fs::read_dir(&self.0).map_err(|_| ERROR)? {
@@ -272,8 +273,8 @@ impl RecordingsDirectory {
                 continue;
             }
             recording_count += 1;
-            recording_bytes =
-                recording_bytes.saturating_add(entry.metadata().map_err(|_| ERROR)?.len());
+            recording_bytes = recording_bytes
+                .saturating_add(entry.metadata().map_err(|_| ERROR)?.len());
         }
         Ok(StorageInfo {
             data_directory: data_directory.to_string_lossy().into_owned(),
@@ -355,7 +356,8 @@ impl WavWriter {
             .ok_or(AUDIO_ERROR)?;
         Ok(Some(AudioArtifact {
             file_name: file_name.into(),
-            duration_ms: u64::from(self.bytes) * 1000 / (u64::from(self.rate) * 2),
+            duration_ms: u64::from(self.bytes) * 1000
+                / (u64::from(self.rate) * 2),
         }))
     }
 
@@ -403,7 +405,8 @@ pub fn read_audio(
 ) -> Result<AudioChunk, String> {
     let invalid = "该记录的录音文件不可用。";
     let id = wav_id(name).ok_or(invalid)?;
-    let mut file = File::open(directory.join(format!("{id}.wav"))).map_err(|_| invalid)?;
+    let mut file =
+        File::open(directory.join(format!("{id}.wav"))).map_err(|_| invalid)?;
     let total_bytes = file.metadata().map_err(|_| invalid)?.len();
     if offset > total_bytes || !(1..=MAX_AUDIO_CHUNK).contains(&length) {
         return Err("录音读取范围无效。".into());
@@ -424,8 +427,8 @@ mod tests {
 
     #[test]
     fn deleting_audio_tolerates_missing_files_and_rejects_unsafe_names() {
-        let directory =
-            std::env::temp_dir().join(format!("livecap-audio-delete-{}", Uuid::new_v4()));
+        let directory = std::env::temp_dir()
+            .join(format!("livecap-audio-delete-{}", Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let name = format!("{}.wav", Uuid::new_v4());
         std::fs::write(directory.join(&name), b"audio").unwrap();
@@ -442,7 +445,8 @@ mod tests {
 
     #[test]
     fn storage_info_counts_owned_wav_files_and_real_bytes() {
-        let root = std::env::temp_dir().join(format!("livecap-test-{}", Uuid::new_v4()));
+        let root = std::env::temp_dir()
+            .join(format!("livecap-test-{}", Uuid::new_v4()));
         let directory = RecordingsDirectory(root.join("recordings"));
         std::fs::create_dir_all(&directory.0).unwrap();
         let database = root.join("livecap.sqlite3");
@@ -468,7 +472,8 @@ mod tests {
 
     #[test]
     fn writes_valid_pcm_header_and_reads_only_requested_range() {
-        let directory = std::env::temp_dir().join(format!("livecap-test-{}", Uuid::new_v4()));
+        let directory = std::env::temp_dir()
+            .join(format!("livecap-test-{}", Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let mut writer = WavWriter::create(&directory, 24_000).unwrap();
         writer.append(&[1, 2].repeat(2_400)).unwrap();
@@ -486,12 +491,19 @@ mod tests {
             u32::from_le_bytes(bytes[24..28].try_into().unwrap()),
             24_000
         );
-        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 9_600);
+        assert_eq!(
+            u32::from_le_bytes(bytes[40..44].try_into().unwrap()),
+            9_600
+        );
         assert_eq!(&bytes[44..46], &[1, 2]);
-        let tail = read_audio(&directory, &artifact.file_name, 9_642, 10).unwrap();
+        let tail =
+            read_audio(&directory, &artifact.file_name, 9_642, 10).unwrap();
         assert_eq!(STANDARD.decode(tail.data).unwrap(), [3, 4]);
         assert!(read_audio(&directory, "../external.wav", 0, 1).is_err());
-        assert!(read_audio(&directory, &artifact.file_name, 0, MAX_AUDIO_CHUNK + 1).is_err());
+        assert!(
+            read_audio(&directory, &artifact.file_name, 0, MAX_AUDIO_CHUNK + 1)
+                .is_err()
+        );
         std::fs::remove_file(directory.join(artifact.file_name)).unwrap();
         assert!(
             WavWriter::create(&directory, 16_000)
@@ -518,7 +530,8 @@ mod tests {
         recorder.observe(&event("draft", false));
         recorder.observe(&event("final source", true));
         recorder.observe(&event("final translation", true));
-        recorder.observe(&StreamEvent::TranslationWarning("some failure".into()));
+        recorder
+            .observe(&StreamEvent::TranslationWarning("some failure".into()));
         let (events, error) = recorder.take();
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].tokens[0].text, "final source");

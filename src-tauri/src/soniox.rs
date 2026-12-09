@@ -2,7 +2,10 @@ use crate::{
     audio,
     audio_feed::Packet,
     storage::Settings,
-    transcript::{Provider, StreamEvent, TranscriptEvent, TranscriptToken, TranslationStatus},
+    transcript::{
+        Provider, StreamEvent, TranscriptEvent, TranscriptToken,
+        TranslationStatus,
+    },
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -82,7 +85,8 @@ struct SonioxToken {
 }
 
 fn normalize(text: &str, session_id: &str) -> Result<TranscriptEvent, String> {
-    let response: SonioxResponse = serde_json::from_str(text).map_err(|_| RESPONSE_ERROR)?;
+    let response: SonioxResponse =
+        serde_json::from_str(text).map_err(|_| RESPONSE_ERROR)?;
     if let Some(code) = response.error_code {
         return Err(service_error(code));
     }
@@ -103,7 +107,8 @@ fn normalize(text: &str, session_id: &str) -> Result<TranscriptEvent, String> {
             start_ms: token.start_ms,
             end_ms: token.end_ms,
             translation_status: token.translation_status,
-            translation_source: (token.translation_status == TranslationStatus::Translation)
+            translation_source: (token.translation_status
+                == TranslationStatus::Translation)
                 .then_some(Provider::Soniox),
             source_segment_id: None,
             revision: None,
@@ -178,15 +183,19 @@ impl Connection {
                 emit(StreamEvent::Transcript(event));
                 Ok(finished)
             }
-            None | Some(Ok(Message::Close(_))) | Some(Err(_)) => Err(NETWORK_ERROR.into()),
+            None | Some(Ok(Message::Close(_))) | Some(Err(_)) => {
+                Err(NETWORK_ERROR.into())
+            }
             _ => Ok(false),
         }
     }
 
     async fn finalize_pause(&mut self) -> Result<(), String> {
         if self.unfinalized_audio {
-            self.send(Message::Text(json!({"type":"finalize"}).to_string().into()))
-                .await?;
+            self.send(Message::Text(
+                json!({"type":"finalize"}).to_string().into(),
+            ))
+            .await?;
             self.unfinalized_audio = false;
         }
         Ok(())

@@ -2,8 +2,8 @@ use crate::{
     commands::shell::open_shell_item,
     openai_responses, record_ai,
     records::{
-        self, AudioChunk, RecordDetail, RecordPatch, RecordSummary, RecordingsDirectory,
-        StorageInfo, UsageEntry,
+        self, AudioChunk, RecordDetail, RecordPatch, RecordSummary,
+        RecordingsDirectory, StorageInfo, UsageEntry,
     },
     session,
     storage::{KnowledgeUsageEntry, Storage},
@@ -20,7 +20,9 @@ pub fn delete_record(
 }
 
 #[tauri::command]
-pub fn list_records(storage: State<'_, Storage>) -> Result<Vec<RecordSummary>, String> {
+pub fn list_records(
+    storage: State<'_, Storage>,
+) -> Result<Vec<RecordSummary>, String> {
     storage.list_records()
 }
 
@@ -32,22 +34,31 @@ pub fn list_knowledge_usage(
 }
 
 #[tauri::command]
-pub fn list_usage(storage: State<'_, Storage>) -> Result<Vec<UsageEntry>, String> {
+pub fn list_usage(
+    storage: State<'_, Storage>,
+) -> Result<Vec<UsageEntry>, String> {
     storage.list_usage()
 }
 
 #[tauri::command]
-pub fn storage_info(directory: State<'_, RecordingsDirectory>) -> Result<StorageInfo, String> {
+pub fn storage_info(
+    directory: State<'_, RecordingsDirectory>,
+) -> Result<StorageInfo, String> {
     directory.info()
 }
 
 #[tauri::command]
-pub fn open_storage_folder(directory: State<'_, RecordingsDirectory>) -> Result<(), String> {
+pub fn open_storage_folder(
+    directory: State<'_, RecordingsDirectory>,
+) -> Result<(), String> {
     open_shell_item(directory.data_directory()?.as_os_str())
 }
 
 #[tauri::command]
-pub fn get_record(storage: State<'_, Storage>, id: i64) -> Result<RecordDetail, String> {
+pub fn get_record(
+    storage: State<'_, Storage>,
+    id: i64,
+) -> Result<RecordDetail, String> {
     storage.get_record(id)
 }
 
@@ -130,8 +141,13 @@ pub async fn ask_record(
     let record = storage.get_record(id)?;
     let input = record_ai::Input::from_record(&record)?;
     let auth = session::openai_authorization(&app)?;
-    let (result, usage) =
-        record_ai::ask_question(openai_responses::ENDPOINT, auth, input, question).await;
+    let (result, usage) = record_ai::ask_question(
+        openai_responses::ENDPOINT,
+        auth,
+        input,
+        question,
+    )
+    .await;
     storage.save_record_analysis(id, None, usage)?;
     let _ = app.emit("records-updated", serde_json::json!({ "id": id }));
     let _ = app.emit("usage-updated", ());

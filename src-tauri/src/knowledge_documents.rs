@@ -4,7 +4,10 @@ use scraper::{ElementRef, Html, Selector};
 const MAX_DOCUMENT_BYTES: usize = 5 * 1024 * 1024;
 const BATCH_BYTES: usize = 36_000;
 
-pub async fn read(client: &Client, url: &str) -> Result<(String, Vec<String>), String> {
+pub async fn read(
+    client: &Client,
+    url: &str,
+) -> Result<(String, Vec<String>), String> {
     let fail = || format!("无法读取官方文档正文（{url}）。现有资料保留。");
     // This function is used only with the preset's built-in HTTPS URLs.
     // The client disables redirects and does not attach API credentials to GETs.
@@ -15,7 +18,9 @@ pub async fn read(client: &Client, url: &str) -> Result<(String, Vec<String>), S
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| fail())? {
         if chunk.len() > MAX_DOCUMENT_BYTES - body.len() {
-            return Err(format!("官方文档超过读取上限（{url}）。现有资料保留。"));
+            return Err(format!(
+                "官方文档超过读取上限（{url}）。现有资料保留。"
+            ));
         }
         body.extend_from_slice(&chunk);
     }
@@ -26,7 +31,8 @@ pub async fn read(client: &Client, url: &str) -> Result<(String, Vec<String>), S
 fn parse(html: &str) -> Option<(String, Vec<String>)> {
     let document = Html::parse_document(html);
     let main = Selector::parse("[role=main], main").unwrap();
-    let blocks = Selector::parse("h1,h2,h3,h4,h5,h6,p,dt,pre,li,th,td").unwrap();
+    let blocks =
+        Selector::parse("h1,h2,h3,h4,h5,h6,p,dt,pre,li,th,td").unwrap();
     let main = document.select(&main).next()?;
     let main = main
         .select(&Selector::parse("[role=main]").unwrap())
@@ -42,7 +48,10 @@ fn parse(html: &str) -> Option<(String, Vec<String>)> {
         if block
             .ancestors()
             .take_while(|node| node.id() != main.id())
-            .any(|node| ElementRef::wrap(node).is_some_and(|parent| blocks.matches(&parent)))
+            .any(|node| {
+                ElementRef::wrap(node)
+                    .is_some_and(|parent| blocks.matches(&parent))
+            })
         {
             continue;
         }
@@ -54,10 +63,12 @@ fn parse(html: &str) -> Option<(String, Vec<String>)> {
             block.value().name(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
         ) {
-            if !batch.is_empty() && batch.len() + text.len() + 4 >= BATCH_BYTES {
+            if !batch.is_empty() && batch.len() + text.len() + 4 >= BATCH_BYTES
+            {
                 batches.push(std::mem::take(&mut batch));
             }
-            heading = format!("## {}\n", text.chars().take(300).collect::<String>());
+            heading =
+                format!("## {}\n", text.chars().take(300).collect::<String>());
             batch.push_str(&heading);
             continue;
         }
@@ -71,7 +82,8 @@ fn parse(html: &str) -> Option<(String, Vec<String>)> {
                     break;
                 }
                 if BATCH_BYTES - batch.len() <= 4
-                    || (batch.len() > heading.len() && rest.len() < BATCH_BYTES - heading.len())
+                    || (batch.len() > heading.len()
+                        && rest.len() < BATCH_BYTES - heading.len())
                 {
                     batches.push(std::mem::take(&mut batch));
                     batch.push_str(&heading);

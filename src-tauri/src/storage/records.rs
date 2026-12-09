@@ -1,7 +1,10 @@
 use super::{STORAGE_ERROR, Storage, json_column};
 use crate::{
     language::Language,
-    records::{NewRecord, RecordDetail, RecordInsights, RecordPatch, RecordStatus, RecordSummary},
+    records::{
+        NewRecord, RecordDetail, RecordInsights, RecordPatch, RecordStatus,
+        RecordSummary,
+    },
     transcript::Provider,
     usage::{Snapshot, Tokens},
 };
@@ -20,9 +23,11 @@ pub struct Transcript {
 impl Storage {
     pub fn record_timestamp(&self) -> Result<String, String> {
         self.connection()?
-            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+                [],
+                |row| row.get(0),
+            )
             .map_err(|_| STORAGE_ERROR.into())
     }
 
@@ -44,14 +49,16 @@ impl Storage {
         } else {
             &title
         };
-        let events = serde_json::to_string(&record.events).map_err(|_| STORAGE_ERROR)?;
+        let events =
+            serde_json::to_string(&record.events).map_err(|_| STORAGE_ERROR)?;
         let usage = record
             .usage
             .map(|usage| serde_json::to_string(&usage))
             .transpose()
             .map_err(|_| STORAGE_ERROR)?;
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         transaction
             .execute(
                 "INSERT INTO records (title, created_at, duration_ms, provider, audio_file, error, usage, events)
@@ -72,7 +79,8 @@ impl Storage {
             )
             .map_err(|_| STORAGE_ERROR)?;
         let id = transaction.last_insert_rowid();
-        let language = serde_json::to_string(&record.target_language).map_err(|_| STORAGE_ERROR)?;
+        let language = serde_json::to_string(&record.target_language)
+            .map_err(|_| STORAGE_ERROR)?;
         transaction
             .execute(
                 "INSERT INTO record_insights (record_id, target_language) VALUES (?1, ?2)",
@@ -124,15 +132,20 @@ impl Storage {
         read_record(&connection, id)
     }
 
-    pub fn update_record(&self, id: i64, mut patch: RecordPatch) -> Result<RecordDetail, String> {
+    pub fn update_record(
+        &self,
+        id: i64,
+        mut patch: RecordPatch,
+    ) -> Result<RecordDetail, String> {
         patch.validate()?;
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         if patch.transcript_text.is_some() {
             let previous = read_record(&transaction, id)?;
             if !previous.notes.is_empty() {
-                let data =
-                    serde_json::to_string(&previous.note_sources).map_err(|_| STORAGE_ERROR)?;
+                let data = serde_json::to_string(&previous.note_sources)
+                    .map_err(|_| STORAGE_ERROR)?;
                 transaction
                     .execute(
                         "INSERT OR IGNORE INTO record_note_sources (record_id, data) VALUES (?1, ?2)",
@@ -170,7 +183,8 @@ impl Storage {
             }
         }
         if let Some(edits) = patch.segment_edits {
-            let data = serde_json::to_string(&edits).map_err(|_| STORAGE_ERROR)?;
+            let data =
+                serde_json::to_string(&edits).map_err(|_| STORAGE_ERROR)?;
             transaction
                 .execute(
                     "INSERT INTO record_segment_edits (record_id, data) VALUES (?1, ?2)
@@ -206,7 +220,8 @@ impl Storage {
         language: Language,
     ) -> Result<(), String> {
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         let updated = transaction
             .execute(
                 "UPDATE records SET title = ?2, notes = ?3
@@ -219,7 +234,13 @@ impl Storage {
             )
             .map_err(|_| STORAGE_ERROR)?;
         if updated != 0 {
-            write_record_insights(&transaction, id, summary, language, source_times)?;
+            write_record_insights(
+                &transaction,
+                id,
+                summary,
+                language,
+                source_times,
+            )?;
         }
         transaction.commit().map_err(|_| STORAGE_ERROR)?;
         Ok(())
@@ -232,21 +253,23 @@ impl Storage {
         tokens: Option<Tokens>,
     ) -> Result<RecordDetail, String> {
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         let record = read_record(&transaction, id)?;
-        let mut usage = record
-            .summary
-            .usage
-            .unwrap_or_else(|| Snapshot::for_record_analysis(id, record.summary.provider));
+        let mut usage = record.summary.usage.unwrap_or_else(|| {
+            Snapshot::for_record_analysis(id, record.summary.provider)
+        });
         usage.add_analysis(tokens);
         let data = serde_json::to_string(&usage).map_err(|_| STORAGE_ERROR)?;
         let conflict = generated.is_some_and(|(previous, _, _)| {
-            record.notes != previous.notes || record.transcript_text != previous.transcript_text
+            record.notes != previous.notes
+                || record.transcript_text != previous.transcript_text
         });
         let accepted = generated.filter(|_| !conflict);
         let notes = accepted.and_then(|(_, next, _)| next.notes.as_deref());
         let title = accepted.and_then(|(previous, next, _)| {
-            (record.summary.title == previous.summary.title).then_some(next.title.as_str())
+            (record.summary.title == previous.summary.title)
+                .then_some(next.title.as_str())
         });
         if id < 0 {
             transaction
@@ -280,9 +303,14 @@ impl Storage {
         read_record(&connection, id)
     }
 
-    pub fn delete_record(&self, id: i64, directory: &Path) -> Result<(), String> {
+    pub fn delete_record(
+        &self,
+        id: i64,
+        directory: &Path,
+    ) -> Result<(), String> {
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         let record = read_record(&transaction, id)?;
         if let Some(usage) = record.summary.usage {
             transaction
@@ -302,13 +330,19 @@ impl Storage {
             "record_segment_edits",
         ] {
             transaction
-                .execute(&format!("DELETE FROM {table} WHERE record_id = ?1"), [id])
+                .execute(
+                    &format!("DELETE FROM {table} WHERE record_id = ?1"),
+                    [id],
+                )
                 .map_err(|_| STORAGE_ERROR)?;
         }
         if id < 0 {
             let legacy_id = id.checked_neg().ok_or("记录不存在。")?;
             transaction
-                .execute("DELETE FROM legacy_record_edits WHERE id = ?1", [legacy_id])
+                .execute(
+                    "DELETE FROM legacy_record_edits WHERE id = ?1",
+                    [legacy_id],
+                )
                 .map_err(|_| STORAGE_ERROR)?;
             transaction
                 .execute("DELETE FROM transcripts WHERE id = ?1", [legacy_id])
@@ -369,7 +403,8 @@ impl Storage {
     #[cfg(test)]
     pub fn delete_transcript(&self, id: i64) -> Result<(), String> {
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         for table in [
             "record_segment_edits",
             "record_insights",
@@ -377,7 +412,10 @@ impl Storage {
             "record_diagrams",
         ] {
             transaction
-                .execute(&format!("DELETE FROM {table} WHERE record_id = -?1"), [id])
+                .execute(
+                    &format!("DELETE FROM {table} WHERE record_id = -?1"),
+                    [id],
+                )
                 .map_err(|_| STORAGE_ERROR)?;
         }
         transaction
@@ -399,7 +437,8 @@ fn write_record_insights(
     source_times: &[Option<u64>],
 ) -> Result<(), String> {
     if next.notes.is_some() {
-        let data = serde_json::to_string(source_times).map_err(|_| STORAGE_ERROR)?;
+        let data =
+            serde_json::to_string(source_times).map_err(|_| STORAGE_ERROR)?;
         connection
             .execute(
                 "INSERT INTO record_note_sources (record_id, data) VALUES (?1, ?2)
@@ -408,8 +447,10 @@ fn write_record_insights(
             )
             .map_err(|_| STORAGE_ERROR)?;
     }
-    let language = serde_json::to_string(&language).map_err(|_| STORAGE_ERROR)?;
-    let timeline = serde_json::to_string(&next.timeline).map_err(|_| STORAGE_ERROR)?;
+    let language =
+        serde_json::to_string(&language).map_err(|_| STORAGE_ERROR)?;
+    let timeline =
+        serde_json::to_string(&next.timeline).map_err(|_| STORAGE_ERROR)?;
     connection
         .execute(
             "INSERT INTO record_insights (record_id, target_language, timeline) VALUES (?1, ?2, ?3)
@@ -434,7 +475,10 @@ fn write_record_insights(
     Ok(())
 }
 
-fn read_record(connection: &Connection, id: i64) -> Result<RecordDetail, String> {
+fn read_record(
+    connection: &Connection,
+    id: i64,
+) -> Result<RecordDetail, String> {
     let record = if id < 0 {
         let legacy_id = id.checked_neg().ok_or("记录不存在。")?;
         connection
@@ -481,7 +525,8 @@ fn read_record(connection: &Connection, id: i64) -> Result<RecordDetail, String>
             )
             .optional()
     };
-    let mut record = record.map_err(|_| STORAGE_ERROR)?.ok_or("记录不存在。")?;
+    let mut record =
+        record.map_err(|_| STORAGE_ERROR)?.ok_or("记录不存在。")?;
     record.segment_edits = connection
         .query_row(
             "SELECT data FROM record_segment_edits WHERE record_id = ?1",

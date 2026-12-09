@@ -120,7 +120,8 @@ impl SessionTerms {
     }
 
     pub fn dismiss(&self, term: &str) -> Result<(), String> {
-        let mut learned = self.learned.lock().map_err(|_| "无法读取会话术语。")?;
+        let mut learned =
+            self.learned.lock().map_err(|_| "无法读取会话术语。")?;
         let Some(entry) = learned
             .entries
             .iter_mut()
@@ -150,11 +151,14 @@ impl SessionTerms {
 }
 
 fn activate(entries: &mut [Candidate]) {
-    let slots = MAX_ACTIVE.saturating_sub(entries.iter().filter(|entry| entry.active).count());
+    let slots = MAX_ACTIVE
+        .saturating_sub(entries.iter().filter(|entry| entry.active).count());
     for entry in entries
         .iter_mut()
         .filter(|entry| {
-            !entry.active && !entry.dismissed && entry.occurrences >= ACTIVATION_THRESHOLD
+            !entry.active
+                && !entry.dismissed
+                && entry.occurrences >= ACTIVATION_THRESHOLD
         })
         .take(slots)
     {
@@ -164,25 +168,35 @@ fn activate(entries: &mut [Candidate]) {
 
 fn technical_term(word: &str) -> Option<&str> {
     let term = word.trim_matches([
-        '.', ',', '!', '?', ';', ':', '"', '\'', '“', '”', '‘', '’', '(', ')', '[', ']', '{', '}',
-        '。', '，', '！', '？', '、',
+        '.', ',', '!', '?', ';', ':', '"', '\'', '“', '”', '‘', '’', '(', ')',
+        '[', ']', '{', '}', '。', '，', '！', '？', '、',
     ]);
     if !(2..=32).contains(&term.len())
         || !term.as_bytes()[0].is_ascii_alphabetic()
-        || !term
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"_-:+#".contains(&byte))
+        || !term.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || b"_-:+#".contains(&byte)
+        })
         || !crate::openai::valid_keyword(term)
     {
         return None;
     }
     let acronym = term.len() <= 12
-        && term
-            .split('-')
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_uppercase()))
+        && term.split('-').all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_uppercase())
+        })
         && !matches!(
             term,
-            "OK" | "TV" | "AM" | "PM" | "US" | "UK" | "USA" | "EU" | "ID" | "NO" | "YES"
+            "OK" | "TV"
+                | "AM"
+                | "PM"
+                | "US"
+                | "UK"
+                | "USA"
+                | "EU"
+                | "ID"
+                | "NO"
+                | "YES"
         );
     let camel_case = term.len() >= 4
         && term.bytes().skip(1).any(|byte| byte.is_ascii_uppercase())
@@ -208,7 +222,8 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn extracts_conservative_technical_forms_without_general_words_or_addresses() {
+    fn extracts_conservative_technical_forms_without_general_words_or_addresses()
+     {
         for (input, expected) in [
             ("LLVM,", Some("LLVM")),
             ("TableGen", Some("TableGen")),
@@ -230,15 +245,20 @@ mod tests {
     }
 
     #[test]
-    fn distinct_segments_activate_terms_manual_and_dismissed_terms_stay_excluded() {
+    fn distinct_segments_activate_terms_manual_and_dismissed_terms_stay_excluded()
+     {
         let snapshots = Arc::new(Mutex::new(Vec::<Value>::new()));
         let events = snapshots.clone();
-        let terms = SessionTerms::new("current".into(), &["llvm".into()], move |snapshot| {
-            events
-                .lock()
-                .unwrap()
-                .push(serde_json::to_value(snapshot).unwrap());
-        });
+        let terms = SessionTerms::new(
+            "current".into(),
+            &["llvm".into()],
+            move |snapshot| {
+                events
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::to_value(snapshot).unwrap());
+            },
+        );
         terms.publish_initial();
         terms.observe("a", "LLVM C++ C++ TableGen");
         terms.observe("a", "C++");

@@ -38,10 +38,11 @@ impl SentenceSegments {
             if token.is_final
                 && let Some(previous) = &self.pending
             {
-                let gap = token
-                    .start_ms
-                    .zip(previous.end_ms)
-                    .is_some_and(|(start, end)| start.saturating_sub(end) >= PARAGRAPH_GAP_MS);
+                let gap = token.start_ms.zip(previous.end_ms).is_some_and(
+                    |(start, end)| {
+                        start.saturating_sub(end) >= PARAGRAPH_GAP_MS
+                    },
+                );
                 if gap || previous.speaker != token.speaker {
                     output.extend(self.finish());
                 }
@@ -89,10 +90,11 @@ impl SentenceSegments {
                 offset += count;
                 segment.end_ms = interpolate(start, end, offset, total);
                 let bounded = segment.text.chars().count() >= MAX_CHARS
-                    || segment
-                        .start_ms
-                        .zip(segment.end_ms)
-                        .is_some_and(|(start, end)| end.saturating_sub(start) >= MAX_DURATION_MS);
+                    || segment.start_ms.zip(segment.end_ms).is_some_and(
+                        |(start, end)| {
+                            end.saturating_sub(start) >= MAX_DURATION_MS
+                        },
+                    );
                 if complete || bounded {
                     self.identify(&mut segment, true);
                     output.push(self.event(segment));
@@ -123,20 +125,27 @@ impl SentenceSegments {
     }
 }
 
-fn interpolate(start: Option<u64>, end: Option<u64>, offset: usize, total: usize) -> Option<u64> {
-    start
-        .zip(end)
-        .map(|(start, end)| start + end.saturating_sub(start) * offset as u64 / total as u64)
+fn interpolate(
+    start: Option<u64>,
+    end: Option<u64>,
+    offset: usize,
+    total: usize,
+) -> Option<u64> {
+    start.zip(end).map(|(start, end)| {
+        start + end.saturating_sub(start) * offset as u64 / total as u64
+    })
 }
 
 fn join(left: &str, right: &str) -> String {
     let left = left.trim_end();
     let right = right.trim_start();
-    let space = left
-        .chars()
-        .last()
-        .zip(right.chars().next())
-        .is_some_and(|(a, b)| a.is_ascii() && b.is_ascii_alphanumeric() && a != '-');
+    let space =
+        left.chars()
+            .last()
+            .zip(right.chars().next())
+            .is_some_and(|(a, b)| {
+                a.is_ascii() && b.is_ascii_alphanumeric() && a != '-'
+            });
     format!("{left}{}{right}", if space { " " } else { "" })
 }
 
@@ -158,7 +167,14 @@ fn parts(text: &str) -> Vec<(&str, bool)> {
                 || text[end..].starts_with('.')
                 || matches!(
                     word,
-                    "Mr." | "Mrs." | "Ms." | "Dr." | "Prof." | "e.g." | "i.e." | "U.S."
+                    "Mr."
+                        | "Mrs."
+                        | "Ms."
+                        | "Dr."
+                        | "Prof."
+                        | "e.g."
+                        | "i.e."
+                        | "U.S."
                 )
                 || (word.len() == 2 && word.as_bytes()[0].is_ascii_uppercase()))
         {
@@ -223,13 +239,20 @@ mod tests {
     }
 
     #[test]
-    fn carries_unfinished_sentence_across_audio_batches_before_final_translation() {
+    fn carries_unfinished_sentence_across_audio_batches_before_final_translation()
+     {
         let mut segments = SentenceSegments::default();
-        let first = tokens(segments.push(batch("Welcome. Professor Zhang will", 0, 15000, true)));
+        let first = tokens(segments.push(batch(
+            "Welcome. Professor Zhang will",
+            0,
+            15000,
+            true,
+        )));
         assert_eq!(first.len(), 2);
         assert!(first[0].is_final);
         assert!(!first[1].is_final);
-        let draft = tokens(segments.push(batch("explain binary", 15000, 20000, false)));
+        let draft =
+            tokens(segments.push(batch("explain binary", 15000, 20000, false)));
         assert_eq!(draft[0].text, "Professor Zhang will explain binary");
         let next = tokens(segments.push(batch(
             "explain binary analysis. Next we",
@@ -273,13 +296,15 @@ mod tests {
     }
 
     #[test]
-    fn explicit_pause_flushes_the_confirmed_tail_without_waiting_for_more_speech() {
+    fn explicit_pause_flushes_the_confirmed_tail_without_waiting_for_more_speech()
+     {
         let mut segments = SentenceSegments::default();
         segments.push(batch("unfinished thought", 0, 15000, true));
         let tail = tokens(segments.push(StreamEvent::TranscriptBoundary));
         assert_eq!(tail[0].text, "unfinished thought");
         assert!(tail[0].is_final);
-        let next = tokens(segments.push(batch("a new thought", 15000, 30000, true)));
+        let next =
+            tokens(segments.push(batch("a new thought", 15000, 30000, true)));
         assert_eq!(next[0].text, "a new thought");
         assert_ne!(next[0].source_segment_id, tail[0].source_segment_id);
     }
@@ -303,7 +328,8 @@ mod tests {
     #[test]
     fn empty_completion_settles_a_rejected_draft_without_losing_carried_text() {
         let mut segments = SentenceSegments::default();
-        let draft = tokens(segments.push(batch("unreliable draft", 0, 15000, false)));
+        let draft =
+            tokens(segments.push(batch("unreliable draft", 0, 15000, false)));
         let final_text = tokens(segments.push(batch("", 0, 15000, true)));
         assert!(final_text[0].is_final);
         assert_eq!(final_text[0].text, "");
@@ -339,12 +365,21 @@ mod tests {
     fn unpunctuated_speech_has_bounded_wait_and_retains_final_tail() {
         let mut segments = SentenceSegments::default();
         for i in 0..4 {
-            let output =
-                tokens(segments.push(batch("continuous speech", i * 15000, (i + 1) * 15000, true)));
+            let output = tokens(segments.push(batch(
+                "continuous speech",
+                i * 15000,
+                (i + 1) * 15000,
+                true,
+            )));
             assert_eq!(output[0].is_final, i == 3);
         }
         assert!(segments.finish().is_empty());
-        let output = tokens(segments.push(batch(&"x".repeat(MAX_CHARS), 60000, 75000, true)));
+        let output = tokens(segments.push(batch(
+            &"x".repeat(MAX_CHARS),
+            60000,
+            75000,
+            true,
+        )));
         assert!(output[0].is_final);
     }
 }

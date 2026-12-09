@@ -9,7 +9,9 @@ use pulse::{
     mainloop::standard::{IterateResult, Mainloop},
     operation::State as OperationState,
     sample::{Format, Spec},
-    stream::{FlagSet as StreamFlags, PeekResult, State as StreamState, Stream},
+    stream::{
+        FlagSet as StreamFlags, PeekResult, State as StreamState, Stream,
+    },
 };
 use std::{
     cell::Cell,
@@ -23,10 +25,11 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-const SERVER_ERROR: &str =
-    "无法连接 Linux 音频服务。请检查 PipeWire-Pulse 或 PulseAudio 是否正在运行。";
-const SYSTEM_ERROR: &str = "无法采集 Linux 系统音频。请检查默认播放设备，重新开始会话。";
-const MIC_ERROR: &str = "无法采集 Linux 麦克风音频。请检查默认输入设备，或关闭会议的麦克风选项。";
+const SERVER_ERROR: &str = "无法连接 Linux 音频服务。请检查 PipeWire-Pulse 或 PulseAudio 是否正在运行。";
+const SYSTEM_ERROR: &str =
+    "无法采集 Linux 系统音频。请检查默认播放设备，重新开始会话。";
+const MIC_ERROR: &str =
+    "无法采集 Linux 麦克风音频。请检查默认输入设备，或关闭会议的麦克风选项。";
 const FORMAT_ERROR: &str = "Linux 音频服务返回了不完整的 PCM 数据。";
 const OPEN_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -57,7 +60,8 @@ impl<'a> AudioServer<'a> {
             return Err(CaptureError::Stopped);
         }
         let mainloop = Mainloop::new().ok_or(SERVER_ERROR)?;
-        let mut context = Context::new(&mainloop, "Livecap").ok_or(SERVER_ERROR)?;
+        let mut context =
+            Context::new(&mainloop, "Livecap").ok_or(SERVER_ERROR)?;
         context
             .connect(None, ContextFlags::NOAUTOSPAWN, None)
             .map_err(|_| SERVER_ERROR)?;
@@ -101,17 +105,23 @@ impl<'a> AudioServer<'a> {
         Err(error.into())
     }
 
-    fn devices(&mut self, include_microphone: bool, deadline: Instant) -> CaptureResult<Devices> {
+    fn devices(
+        &mut self,
+        include_microphone: bool,
+        deadline: Instant,
+    ) -> CaptureResult<Devices> {
         let monitor = Rc::new(Cell::new(None));
         let name = monitor.clone();
-        let sink =
-            self.context
-                .introspect()
-                .get_sink_info_by_name("@DEFAULT_SINK@", move |result| {
-                    if let ListResult::Item(info) = result {
-                        name.set(info.monitor_source_name.as_deref().map(str::to_owned));
-                    }
-                });
+        let sink = self.context.introspect().get_sink_info_by_name(
+            "@DEFAULT_SINK@",
+            move |result| {
+                if let ListResult::Item(info) = result {
+                    name.set(
+                        info.monitor_source_name.as_deref().map(str::to_owned),
+                    );
+                }
+            },
+        );
         self.wait(deadline, SYSTEM_ERROR, |_| {
             sink.get_state() != OperationState::Running
         })?;
@@ -158,7 +168,14 @@ impl<'a> AudioServer<'a> {
         let microphone = devices
             .microphone
             .as_deref()
-            .map(|device| self.open_stream(device, "Meeting microphone", sample_rate, MIC_ERROR))
+            .map(|device| {
+                self.open_stream(
+                    device,
+                    "Meeting microphone",
+                    sample_rate,
+                    MIC_ERROR,
+                )
+            })
             .transpose()?;
         self.wait_for_stream(&system, deadline, SYSTEM_ERROR)?;
         if let Some(microphone) = &microphone {
@@ -186,7 +203,8 @@ impl<'a> AudioServer<'a> {
             prebuf: u32::MAX,
             minreq: u32::MAX,
         };
-        let mut stream = Stream::new(&mut self.context, name, &spec, None).ok_or(error)?;
+        let mut stream =
+            Stream::new(&mut self.context, name, &spec, None).ok_or(error)?;
         stream
             .connect_record(
                 Some(device),
@@ -230,7 +248,11 @@ struct Inputs {
 }
 
 impl Inputs {
-    fn read(&mut self, mixer: &mut Mixer, sample_rate: u32) -> Result<(), &'static str> {
+    fn read(
+        &mut self,
+        mixer: &mut Mixer,
+        sample_rate: u32,
+    ) -> Result<(), &'static str> {
         read_stream(
             &mut self.system,
             mixer,

@@ -2,7 +2,8 @@ use crate::{
     language::Language,
     openai_responses::{self, HttpErrors, LUNA_MODEL},
     records::{
-        DiagramEdge, DiagramNode, RecordDetail, RecordDiagram, RecordInsights, TimelinePoint,
+        DiagramEdge, DiagramNode, RecordDetail, RecordDiagram, RecordInsights,
+        TimelinePoint,
     },
     transcript::TranscriptToken,
     usage::Tokens,
@@ -60,8 +61,11 @@ impl Input {
                     .filter(|token| TranscriptToken::is_final_original(token))
                     .peekable();
                 let time = tokens.peek().and_then(|token| token.start_ms);
-                let text = tokens.map(|token| token.text.as_str()).collect::<String>();
-                if !text.trim().is_empty() && !input.push(&text, time, &mut remaining) {
+                let text =
+                    tokens.map(|token| token.text.as_str()).collect::<String>();
+                if !text.trim().is_empty()
+                    && !input.push(&text, time, &mut remaining)
+                {
                     break;
                 }
             }
@@ -82,7 +86,9 @@ impl Input {
         };
         let mut remaining = LIMIT;
         for (text, start_ms) in excerpts {
-            if !text.trim().is_empty() && !input.push(text, *start_ms, &mut remaining) {
+            if !text.trim().is_empty()
+                && !input.push(text, *start_ms, &mut remaining)
+            {
                 break;
             }
         }
@@ -97,7 +103,12 @@ impl Input {
         self.sources.iter().map(|source| source.start_ms).collect()
     }
 
-    fn push(&mut self, text: &str, start_ms: Option<u64>, remaining: &mut usize) -> bool {
+    fn push(
+        &mut self,
+        text: &str,
+        start_ms: Option<u64>,
+        remaining: &mut usize,
+    ) -> bool {
         let max_text = remaining.saturating_sub(64);
         if max_text == 0 {
             self.truncated = true;
@@ -196,7 +207,8 @@ pub async fn summarize(
     language: Language,
     include_notes: bool,
 ) -> (Result<RecordInsights, String>, Option<Tokens>) {
-    summarize_request(endpoint, auth, input, language, include_notes, false).await
+    summarize_request(endpoint, auth, input, language, include_notes, false)
+        .await
 }
 
 pub async fn summarize_live(
@@ -328,7 +340,11 @@ fn parse_summary(
                     .and_then(|index| input.sources.get(index))?;
                 let id = node.id.trim().to_owned();
                 let label = truncate_chars(&node.label, 100);
-                if id.is_empty() || id.len() > 40 || label.is_empty() || !ids.insert(id.clone()) {
+                if id.is_empty()
+                    || id.len() > 40
+                    || label.is_empty()
+                    || !ids.insert(id.clone())
+                {
                     return None;
                 }
                 Some(DiagramNode {
@@ -343,7 +359,10 @@ fn parse_summary(
             .into_iter()
             .take(12)
             .filter_map(|edge| {
-                if !ids.contains(&edge.from) || !ids.contains(&edge.to) || edge.from == edge.to {
+                if !ids.contains(&edge.from)
+                    || !ids.contains(&edge.to)
+                    || edge.from == edge.to
+                {
                     return None;
                 }
                 Some(DiagramEdge {
@@ -353,7 +372,8 @@ fn parse_summary(
                 })
             })
             .collect();
-        (nodes.len() >= 2 && !edges.is_empty()).then_some(RecordDiagram { nodes, edges })
+        (nodes.len() >= 2 && !edges.is_empty())
+            .then_some(RecordDiagram { nodes, edges })
     });
     Ok(RecordInsights {
         title,
@@ -399,7 +419,8 @@ fn check_references(text: &str, sources: usize) -> Result<(), String> {
         let Some((token, _)) = part.split_once(']') else {
             continue;
         };
-        if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_digit()) {
+        if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_digit())
+        {
             continue;
         }
         let valid = token
@@ -474,7 +495,8 @@ mod tests {
             {"sourceId":2,"title":"结论","summary":"小结","details":["下一步"]},
             {"sourceId":1,"title":"开场","summary":"介绍主题","details":[]}
         ]});
-        let summary = parse_summary(&body(content.clone()), &input, true).unwrap();
+        let summary =
+            parse_summary(&body(content.clone()), &input, true).unwrap();
         assert_eq!(summary.title, "编译器前端");
         assert_eq!(
             summary.diagram.as_ref().unwrap().nodes[0].start_ms,
@@ -513,8 +535,13 @@ mod tests {
     }
 
     #[test]
-    fn parse_summary_clamps_long_fields_and_drops_invalid_diagram_instead_of_failing() {
-        let input = Input::from_excerpts(&[("LLVM IR passes".into(), Some(1_000))], false).unwrap();
+    fn parse_summary_clamps_long_fields_and_drops_invalid_diagram_instead_of_failing()
+     {
+        let input = Input::from_excerpts(
+            &[("LLVM IR passes".into(), Some(1_000))],
+            false,
+        )
+        .unwrap();
         let long_title = "T".repeat(150);
         let payload = json!({
             "title": long_title,

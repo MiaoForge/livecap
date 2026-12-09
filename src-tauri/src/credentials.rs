@@ -12,7 +12,8 @@ enum KeyState {
 
 impl KeyState {
     fn loaded(value: Option<String>) -> Self {
-        value.map_or(Self::Missing, |value| Self::Present(Zeroizing::new(value)))
+        value
+            .map_or(Self::Missing, |value| Self::Present(Zeroizing::new(value)))
     }
 }
 
@@ -57,7 +58,9 @@ impl Credentials {
         self.update_with(provider, None, || {
             match entry(provider)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                Err(_) => Err(format!("无法删除 {} API Key。", provider.label())),
+                Err(_) => {
+                    Err(format!("无法删除 {} API Key。", provider.label()))
+                }
             }
         })
     }
@@ -120,7 +123,9 @@ mod tests {
                     let value = credentials
                         .get_with(Provider::Openai, || {
                             reads.fetch_add(1, Ordering::Relaxed);
-                            std::thread::sleep(std::time::Duration::from_millis(5));
+                            std::thread::sleep(
+                                std::time::Duration::from_millis(5),
+                            );
                             Ok(Some("test-value".into()))
                         })
                         .unwrap();
@@ -137,7 +142,9 @@ mod tests {
         );
         assert!(
             credentials
-                .get_with(Provider::Soniox, || panic!("missing entry is cached too"))
+                .get_with(Provider::Soniox, || panic!(
+                    "missing entry is cached too"
+                ))
                 .unwrap()
                 .is_none()
         );
@@ -164,13 +171,19 @@ mod tests {
     fn save_delete_and_failed_write_keep_cache_consistent_with_vault() {
         let credentials = Credentials::default();
         credentials
-            .update_with(Provider::Openai, Some("old-test-value".into()), || Ok(()))
+            .update_with(
+                Provider::Openai,
+                Some("old-test-value".into()),
+                || Ok(()),
+            )
             .unwrap();
         assert!(
             credentials
-                .update_with(Provider::Openai, Some("failed-test-value".into()), || Err(
-                    "write failed".into()
-                ))
+                .update_with(
+                    Provider::Openai,
+                    Some("failed-test-value".into()),
+                    || Err("write failed".into())
+                )
                 .is_err()
         );
         assert_eq!(
@@ -181,7 +194,11 @@ mod tests {
             Some("old-test-value")
         );
         credentials
-            .update_with(Provider::Openai, Some("new-test-value".into()), || Ok(()))
+            .update_with(
+                Provider::Openai,
+                Some("new-test-value".into()),
+                || Ok(()),
+            )
             .unwrap();
         assert_eq!(
             credentials
@@ -192,7 +209,9 @@ mod tests {
         );
         assert!(
             credentials
-                .update_with(Provider::Openai, None, || Err("delete failed".into()))
+                .update_with(Provider::Openai, None, || Err(
+                    "delete failed".into()
+                ))
                 .is_err()
         );
         assert!(

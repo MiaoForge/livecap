@@ -8,14 +8,14 @@ use std::sync::{
 };
 use tokio::sync::oneshot;
 
-const CAPTURE_ERROR: &str =
-    "无法启动或继续采集 macOS 系统音频。请检查音频输出设备，并重新启动 Livecap 后重试。";
-const CAPTURE_DENIED: &str =
-    "macOS 拒绝了屏幕与系统音频采集。请检查系统设置中的 Livecap 权限，然后完全退出并重新打开应用。";
+const CAPTURE_ERROR: &str = "无法启动或继续采集 macOS 系统音频。请检查音频输出设备，并重新启动 Livecap 后重试。";
+const CAPTURE_DENIED: &str = "macOS 拒绝了屏幕与系统音频采集。请检查系统设置中的 Livecap 权限，然后完全退出并重新打开应用。";
 
-type PacketCallback = unsafe extern "C" fn(*mut std::ffi::c_void, i32, *const u8, usize) -> i32;
+type PacketCallback =
+    unsafe extern "C" fn(*mut std::ffi::c_void, i32, *const u8, usize) -> i32;
 type StateCallback = unsafe extern "C" fn(*mut std::ffi::c_void) -> i32;
-type PacketHandler<'a> = dyn FnMut(&[u8], Option<u64>) -> Result<bool, &'static str> + 'a;
+type PacketHandler<'a> =
+    dyn FnMut(&[u8], Option<u64>) -> Result<bool, &'static str> + 'a;
 
 unsafe extern "C" {
     fn livecap_request_audio_access(include_microphone: i32) -> i32;
@@ -30,7 +30,8 @@ unsafe extern "C" {
 }
 
 pub fn request_access(include_microphone: bool) -> Result<(), &'static str> {
-    match unsafe { livecap_request_audio_access(i32::from(include_microphone)) } {
+    match unsafe { livecap_request_audio_access(i32::from(include_microphone)) }
+    {
         0 => Ok(()),
         3 => Err(CAPTURE_ERROR),
         2 => Err(
@@ -66,7 +67,8 @@ impl Capture<'_> {
                 2 => {
                     let generation = mixer.generation();
                     let mixed = mixer.render();
-                    self.finished = !(self.on_packet)(&mixed, Some(generation))?;
+                    self.finished =
+                        !(self.on_packet)(&mixed, Some(generation))?;
                     Ok(())
                 }
                 _ => Err("无法识别音频采集来源。"),
@@ -100,7 +102,9 @@ unsafe extern "C" fn packet(
     } else {
         unsafe { std::slice::from_raw_parts(bytes, len) }
     };
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.input(source, bytes))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        state.input(source, bytes)
+    })) {
         Ok(Ok(())) => 0,
         result => {
             state.error = Some(match result {
@@ -160,7 +164,10 @@ pub fn capture(
     };
     if let Some(error) = state.error {
         Err(error)
-    } else if result != 0 && !state.finished && !state.stop.load(Ordering::Acquire) {
+    } else if result != 0
+        && !state.finished
+        && !state.stop.load(Ordering::Acquire)
+    {
         Err(if result == 3 {
             "无法采集麦克风音频。请检查麦克风权限、系统默认输入设备及是否被其他应用占用；也可关闭会议的麦克风选项。"
         } else if result == 4 {
@@ -213,7 +220,9 @@ mod tests {
             0
         );
         assert_eq!(
-            unsafe { packet(context, 1, microphone.as_ptr(), microphone.len()) },
+            unsafe {
+                packet(context, 1, microphone.as_ptr(), microphone.len())
+            },
             0
         );
         assert!(
@@ -228,7 +237,9 @@ mod tests {
         assert_eq!(packets.try_recv().unwrap(), Packet::Pcm(expected.clone()));
         feed.set_paused(true).unwrap();
         assert_eq!(
-            unsafe { packet(context, 1, microphone.as_ptr(), microphone.len()) },
+            unsafe {
+                packet(context, 1, microphone.as_ptr(), microphone.len())
+            },
             0
         );
         feed.set_paused(false).unwrap();
@@ -273,7 +284,9 @@ mod tests {
         let (audio, packets) = mpsc::channel(1);
         drop(packets);
         let feed = Arc::new(AudioFeed::new(audio));
-        let mut forward = |bytes: &[u8], generation| feed.forward(bytes, generation, |_| Ok(()));
+        let mut forward = |bytes: &[u8], generation| {
+            feed.forward(bytes, generation, |_| Ok(()))
+        };
         let mut state = Capture {
             stop: Arc::new(AtomicBool::new(false)),
             ready: None,
@@ -293,8 +306,9 @@ mod tests {
         let (ready_tx, ready_rx) = oneshot::channel();
         drop(ready_rx);
         let stop = Arc::new(AtomicBool::new(false));
-        let mut forward =
-            |_: &[u8], _| -> Result<bool, &'static str> { panic!("must not deliver audio") };
+        let mut forward = |_: &[u8], _| -> Result<bool, &'static str> {
+            panic!("must not deliver audio")
+        };
         let mut state = Capture {
             stop: stop.clone(),
             ready: Some(ready_tx),

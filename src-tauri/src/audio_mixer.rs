@@ -40,7 +40,11 @@ impl Mixer {
         self.generation
     }
 
-    pub fn push(&mut self, source: Source, pcm: &[u8]) -> Result<(), &'static str> {
+    pub fn push(
+        &mut self,
+        source: Source,
+        pcm: &[u8],
+    ) -> Result<(), &'static str> {
         let (samples, remainder) = pcm.as_chunks::<2>();
         if !remainder.is_empty() {
             return Err("音频采集返回了不完整的 PCM 数据。");
@@ -62,8 +66,11 @@ impl Mixer {
         let mut pcm = Vec::with_capacity(self.frame_samples * 2);
         for _ in 0..self.frame_samples {
             let system = i32::from(self.system.pop_front().unwrap_or_default());
-            let microphone = i32::from(self.microphone.pop_front().unwrap_or_default());
-            let sample = (system + microphone).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+            let microphone =
+                i32::from(self.microphone.pop_front().unwrap_or_default());
+            let sample = (system + microphone)
+                .clamp(i16::MIN as i32, i16::MAX as i32)
+                as i16;
             pcm.extend_from_slice(&sample.to_le_bytes());
         }
         pcm
@@ -120,7 +127,8 @@ mod tests {
     }
 
     #[test]
-    fn delayed_inputs_are_bounded_and_malformed_packets_do_not_corrupt_queued_audio() {
+    fn delayed_inputs_are_bounded_and_malformed_packets_do_not_corrupt_queued_audio()
+     {
         let mut mixer = Mixer::new(100);
         let input: Vec<i16> = (0..35).collect();
         mixer.push(Source::Microphone, &pcm(&input)).unwrap();

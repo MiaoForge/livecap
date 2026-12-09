@@ -1,7 +1,9 @@
 use crate::{
     audio,
     audio_feed::Packet,
-    transcript::{StreamEvent, TranscriptEvent, TranscriptToken, TranslationStatus},
+    transcript::{
+        StreamEvent, TranscriptEvent, TranscriptToken, TranslationStatus,
+    },
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 
@@ -28,7 +30,8 @@ use tokio_tungstenite::{
     },
 };
 
-pub const ENDPOINT: &str = "wss://api.openai.com/v1/realtime?intent=transcription";
+pub const ENDPOINT: &str =
+    "wss://api.openai.com/v1/realtime?intent=transcription";
 pub const SAMPLE_RATE: u32 = 24_000;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(12);
@@ -52,7 +55,8 @@ pub fn valid_keyword(term: &str) -> bool {
 }
 
 fn config(terms: &[String]) -> Value {
-    let keywords: Vec<_> = terms.iter().filter(|term| valid_keyword(term)).collect();
+    let keywords: Vec<_> =
+        terms.iter().filter(|term| valid_keyword(term)).collect();
     json!({
         "type": "session.update",
         "session": {
@@ -79,7 +83,12 @@ struct Turn {
 }
 
 impl Turn {
-    fn add_packet(&mut self, samples: usize, active: bool, sentence_end: bool) -> bool {
+    fn add_packet(
+        &mut self,
+        samples: usize,
+        active: bool,
+        sentence_end: bool,
+    ) -> bool {
         self.samples += samples;
         self.quiet = if active { 0 } else { self.quiet + samples };
         let quiet_limit = if sentence_end {
@@ -125,9 +134,9 @@ fn current_draft_ends_sentence(
     if pending.iter().any(|turn| turn.id.is_none()) {
         return false;
     }
-    let mut current = drafts
-        .iter()
-        .filter(|(id, _)| !pending.iter().any(|turn| turn.id.as_ref() == Some(*id)));
+    let mut current = drafts.iter().filter(|(id, _)| {
+        !pending.iter().any(|turn| turn.id.as_ref() == Some(*id))
+    });
     match (current.next(), current.next()) {
         (Some((_, draft)), None) => ends_sentence(&draft.text),
         _ => false,
@@ -154,19 +163,25 @@ fn transcription_error(response: &Value) -> String {
         .or_else(|| error["type"].as_str())
         .unwrap_or("");
     let explanation = match code {
-        "invalid_api_key" | "authentication_error" => "OpenAI 认证失败，请在设置中检查 API Key。",
+        "invalid_api_key" | "authentication_error" => {
+            "OpenAI 认证失败，请在设置中检查 API Key。"
+        }
         "insufficient_quota" | "billing_hard_limit_reached" => {
             "OpenAI 账户可用额度不足，请检查账户余额和项目预算。"
         }
         "rate_limit_exceeded" => "OpenAI 请求速率达到限制，请稍后重试。",
-        "model_not_found" | "permission_denied" | "insufficient_permissions" => {
+        "model_not_found"
+        | "permission_denied"
+        | "insufficient_permissions" => {
             "OpenAI 模型不可用或项目无访问权限，请检查模型权限。"
         }
         "invalid_request_error"
         | "invalid_value"
         | "unknown_parameter"
         | "missing_required_parameter" => "OpenAI 拒绝了实时转录配置。",
-        "server_error" | "internal_server_error" => "OpenAI 转录服务暂时异常，请稍后重试。",
+        "server_error" | "internal_server_error" => {
+            "OpenAI 转录服务暂时异常，请稍后重试。"
+        }
         "audio_unintelligible" => "该段音频无法识别。",
         _ => "OpenAI 实时转录失败，请根据错误代码检查服务配置或稍后重试。",
     };
@@ -211,17 +226,21 @@ impl Connection {
         auth: HeaderValue,
         session_id: String,
     ) -> Result<Self, String> {
-        let mut request = endpoint.into_client_request().map_err(|_| NETWORK_ERROR)?;
+        let mut request =
+            endpoint.into_client_request().map_err(|_| NETWORK_ERROR)?;
         request.headers_mut().insert(AUTHORIZATION, auth);
-        let (socket, _) = connect_async(request).await.map_err(|error| match error {
-            Error::Http(response) if matches!(response.status().as_u16(), 401 | 403) => {
-                "OpenAI 拒绝了认证，请检查 API Key 和模型权限。"
-            }
-            Error::Http(response) if response.status().as_u16() == 429 => {
-                "OpenAI 实时转录请求超限。"
-            }
-            _ => NETWORK_ERROR,
-        })?;
+        let (socket, _) =
+            connect_async(request).await.map_err(|error| match error {
+                Error::Http(response)
+                    if matches!(response.status().as_u16(), 401 | 403) =>
+                {
+                    "OpenAI 拒绝了认证，请检查 API Key 和模型权限。"
+                }
+                Error::Http(response) if response.status().as_u16() == 429 => {
+                    "OpenAI 实时转录请求超限。"
+                }
+                _ => NETWORK_ERROR,
+            })?;
         let mut connection = Self {
             socket,
             session_id,
@@ -238,7 +257,9 @@ impl Connection {
         loop {
             let response = parse(connection.socket.next().await)?;
             match response["type"].as_str() {
-                Some("session.updated" | "transcription_session.updated") => return Ok(connection),
+                Some("session.updated" | "transcription_session.updated") => {
+                    return Ok(connection);
+                }
                 Some("error") => {
                     return Err(transcription_error(&response));
                 }
@@ -293,7 +314,9 @@ impl Connection {
             if !active {
                 let previous_quiet = self.idle_quiet;
                 self.idle_quiet = self.idle_quiet.saturating_add(samples);
-                if previous_quiet < QUIET_SAMPLES && self.idle_quiet >= QUIET_SAMPLES {
+                if previous_quiet < QUIET_SAMPLES
+                    && self.idle_quiet >= QUIET_SAMPLES
+                {
                     self.commit(emit, true).await?;
                 }
                 self.pre_roll.extend_from_slice(&pcm);
@@ -314,7 +337,8 @@ impl Connection {
             });
         }
         self.append(&pcm, emit).await?;
-        let sentence_end = !active && current_draft_ends_sentence(&self.drafts, &self.pending);
+        let sentence_end =
+            !active && current_draft_ends_sentence(&self.drafts, &self.pending);
         let commit_boundary = self.turn.as_mut().and_then(|turn| {
             turn.add_packet(samples, active, sentence_end).then_some(
                 turn.quiet >= QUIET_SAMPLES
@@ -390,12 +414,16 @@ impl Connection {
                     );
                 }
             }
-            Some("error" | "conversation.item.input_audio_transcription.failed") => {
+            Some(
+                "error" | "conversation.item.input_audio_transcription.failed",
+            ) => {
                 return Err(transcription_error(&response));
             }
             Some("input_audio_buffer.committed") => {
                 let id = field(&response, "item_id", 256)?;
-                if let Some(turn) = self.pending.iter_mut().find(|turn| turn.id.is_none()) {
+                if let Some(turn) =
+                    self.pending.iter_mut().find(|turn| turn.id.is_none())
+                {
                     turn.id = Some(id.into());
                 }
             }
@@ -405,7 +433,9 @@ impl Connection {
                     return Ok(());
                 }
                 let delta = field(&response, "delta", MAX_TRANSCRIPT_BYTES)?;
-                if !self.drafts.contains_key(id) && self.drafts.len() > MAX_PENDING {
+                if !self.drafts.contains_key(id)
+                    && self.drafts.len() > MAX_PENDING
+                {
                     return Err(INVALID_RESPONSE.into());
                 }
                 let draft = self.drafts.entry(id.into()).or_default();
@@ -427,8 +457,12 @@ impl Connection {
                 if self.completed.iter().any(|completed| completed == id) {
                     return Ok(());
                 }
-                let text = field(&response, "transcript", MAX_TRANSCRIPT_BYTES)?;
-                let revision = self.drafts.remove(id).map_or(1, |draft| draft.revision + 1);
+                let text =
+                    field(&response, "transcript", MAX_TRANSCRIPT_BYTES)?;
+                let revision = self
+                    .drafts
+                    .remove(id)
+                    .map_or(1, |draft| draft.revision + 1);
                 if let Some(turn) = self
                     .pending
                     .iter_mut()
@@ -445,9 +479,12 @@ impl Connection {
                     .front()
                     .is_some_and(|turn| turn.final_text.is_some())
                 {
-                    let mut turn = self.pending.pop_front().expect("front checked");
-                    let id = turn.id.take().expect("completion matched by item ID");
-                    let (text, revision) = turn.final_text.take().expect("completion checked");
+                    let mut turn =
+                        self.pending.pop_front().expect("front checked");
+                    let id =
+                        turn.id.take().expect("completion matched by item ID");
+                    let (text, revision) =
+                        turn.final_text.take().expect("completion checked");
                     let boundary = turn.boundary;
                     emit(StreamEvent::Transcript(transcript(
                         &self.session_id,
@@ -540,7 +577,8 @@ impl Connection {
 fn parse(message: Option<Result<Message, Error>>) -> Result<Value, String> {
     match message {
         Some(Ok(Message::Text(text))) => {
-            let event: Value = serde_json::from_str(text.as_str()).map_err(|_| INVALID_RESPONSE)?;
+            let event: Value = serde_json::from_str(text.as_str())
+                .map_err(|_| INVALID_RESPONSE)?;
             if event["type"].is_string() {
                 Ok(event)
             } else {
@@ -552,7 +590,11 @@ fn parse(message: Option<Result<Message, Error>>) -> Result<Value, String> {
     }
 }
 
-fn field<'a>(event: &'a Value, name: &str, max_len: usize) -> Result<&'a str, String> {
+fn field<'a>(
+    event: &'a Value,
+    name: &str,
+    max_len: usize,
+) -> Result<&'a str, String> {
     event[name]
         .as_str()
         .filter(|text| text.len() <= max_len)

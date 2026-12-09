@@ -79,7 +79,9 @@ impl Storage {
             .optional()
             .map_err(|_| STORAGE_ERROR)?;
         match data {
-            Some(data) => serde_json::from_str(&data).map_err(|_| STORAGE_ERROR.into()),
+            Some(data) => {
+                serde_json::from_str(&data).map_err(|_| STORAGE_ERROR.into())
+            }
             None => Ok(Settings::default()),
         }
     }
@@ -118,7 +120,8 @@ impl Storage {
         {
             return Err("OpenAI 术语不能包含尖括号或换行。".into());
         }
-        let data = serde_json::to_string(&settings).map_err(|_| STORAGE_ERROR)?;
+        let data =
+            serde_json::to_string(&settings).map_err(|_| STORAGE_ERROR)?;
         self.connection()?
             .execute(
                 "INSERT INTO settings (id, data) VALUES (1, ?1)

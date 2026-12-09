@@ -13,7 +13,11 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{capture, request_access};
 
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "linux"
+)))]
 compile_error!("Livecap builds on Windows, macOS, and Linux.");
 
 #[cfg(target_os = "windows")]

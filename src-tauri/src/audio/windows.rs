@@ -14,19 +14,22 @@ use std::{
 use tokio::sync::oneshot;
 use windows::Win32::{
     Media::Audio::{
-        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-        AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
-        IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eMultimedia,
-        eRender,
+        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
+        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
+        IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+        eCapture, eMultimedia, eRender,
     },
     System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
     },
 };
 
 const SAMPLE_BYTES: usize = 2;
 const IDLE_PACKET_MS: u64 = 100;
-const DEVICE_ERROR: &str = "无法采集 Windows 默认扬声器的音频。请检查音频输出设备。";
+const DEVICE_ERROR: &str =
+    "无法采集 Windows 默认扬声器的音频。请检查音频输出设备。";
 
 struct ComApartment;
 
@@ -101,13 +104,20 @@ impl CaptureDevice {
             let mut data = ptr::null_mut();
             let mut frames = 0;
             let mut flags = 0;
-            self.capture
-                .GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+            self.capture.GetBuffer(
+                &mut data,
+                &mut frames,
+                &mut flags,
+                None,
+                None,
+            )?;
             if frames == 0 {
                 return Ok(None);
             }
             let len = frames as usize * SAMPLE_BYTES;
-            let packet = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
+            let packet = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0
+                || data.is_null()
+            {
                 vec![0; len]
             } else {
                 std::slice::from_raw_parts(data, len).to_vec()
@@ -136,7 +146,8 @@ pub fn capture(
         return Ok(());
     }
     let _apartment = ComApartment::new().map_err(|_| DEVICE_ERROR)?;
-    let loopback = CaptureDevice::start(sample_rate, Source::System).map_err(|_| DEVICE_ERROR)?;
+    let loopback = CaptureDevice::start(sample_rate, Source::System)
+        .map_err(|_| DEVICE_ERROR)?;
     let microphone = if include_microphone {
         Some(CaptureDevice::start(sample_rate, Source::Microphone).map_err(|_| "无法采集麦克风音频。请检查 Windows 麦克风隐私权限与默认输入设备；也可关闭会议的麦克风选项。")?)
     } else {
@@ -153,7 +164,9 @@ pub fn capture(
         if let (Some(microphone), Some(mixer)) = (&microphone, mixer.as_mut()) {
             let (paused, generation) = audio.capture_state()?;
             mixer.synchronize(generation);
-            while let Some(packet) = loopback.next_packet().map_err(|_| DEVICE_ERROR)? {
+            while let Some(packet) =
+                loopback.next_packet().map_err(|_| DEVICE_ERROR)?
+            {
                 if !paused {
                     mixer.push(Source::System, &packet)?;
                 }
@@ -181,7 +194,13 @@ pub fn capture(
             // An idle output device may stop delivering packets. Preserve long gaps
             // as silence so the recognizer sees a pause even with no active player.
             None if last_packet.elapsed() >= idle_period => {
-                vec![0; sample_rate as usize * SAMPLE_BYTES * IDLE_PACKET_MS as usize / 1000]
+                vec![
+                    0;
+                    sample_rate as usize
+                        * SAMPLE_BYTES
+                        * IDLE_PACKET_MS as usize
+                        / 1000
+                ]
             }
             None => {
                 thread::sleep(Duration::from_millis(5));

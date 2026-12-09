@@ -7,7 +7,8 @@ use tokio_tungstenite::{
 };
 
 fn fixture() -> Vec<Value> {
-    serde_json::from_str(include_str!("../../test-fixtures/soniox-stream.json")).unwrap()
+    serde_json::from_str(include_str!("../../test-fixtures/soniox-stream.json"))
+        .unwrap()
 }
 
 #[test]
@@ -80,15 +81,23 @@ async fn local_socket_transcribes_mock_pcm_and_drains_final_translation() {
         let draft_count = frames.len() - 1;
         let server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
-            let mut socket = accept_hdr_async(socket, |request: &Request, response: Response| {
-                assert_eq!(request.uri().path(), "/transcribe-websocket");
-                assert_eq!(request.headers()[AUTHORIZATION], "Bearer local-fake-key");
-                Ok(response)
-            })
+            let mut socket = accept_hdr_async(
+                socket,
+                |request: &Request, response: Response| {
+                    assert_eq!(request.uri().path(), "/transcribe-websocket");
+                    assert_eq!(
+                        request.headers()[AUTHORIZATION],
+                        "Bearer local-fake-key"
+                    );
+                    Ok(response)
+                },
+            )
             .await
             .unwrap();
             let first = socket.next().await.unwrap().unwrap();
-            let config: Value = serde_json::from_str(first.into_text().unwrap().as_str()).unwrap();
+            let config: Value =
+                serde_json::from_str(first.into_text().unwrap().as_str())
+                    .unwrap();
             assert_eq!(config["translation"]["target_language"], "zh");
             assert!(config.get("api_key").is_none());
 
@@ -145,7 +154,9 @@ async fn local_socket_transcribes_mock_pcm_and_drains_final_translation() {
                 StreamEvent::AudioLevel(level) => levels.push(level),
                 StreamEvent::TranslationWarning(warning) => panic!("{warning}"),
                 StreamEvent::AudioSent(_) => (),
-                _ => panic!("Soniox should not emit OpenAI translation usage events"),
+                _ => panic!(
+                    "Soniox should not emit OpenAI translation usage events"
+                ),
             })
             .await
             .unwrap();
@@ -177,9 +188,11 @@ async fn paused_session_finalizes_and_keeps_alive_then_resumes_and_stops() {
         let endpoint = format!("ws://{}", listener.local_addr().unwrap());
         let (resume_tx, resume_rx) = oneshot::channel();
         let server = tokio::spawn(async move {
-            let mut socket = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
-                .await
-                .unwrap();
+            let mut socket = tokio_tungstenite::accept_async(
+                listener.accept().await.unwrap().0,
+            )
+            .await
+            .unwrap();
             socket.next().await.unwrap().unwrap(); // configuration
             assert_eq!(
                 socket.next().await.unwrap().unwrap(),

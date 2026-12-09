@@ -9,7 +9,8 @@ use tokio_tungstenite::accept_async;
 
 async fn next(socket: &mut WebSocketStream<TcpStream>, kind: &str) -> Value {
     let message = socket.next().await.unwrap().unwrap();
-    let event: Value = serde_json::from_str(message.into_text().unwrap().as_str()).unwrap();
+    let event: Value =
+        serde_json::from_str(message.into_text().unwrap().as_str()).unwrap();
     assert_eq!(event["type"], kind);
     event
 }
@@ -298,7 +299,8 @@ async fn local_realtime_to_luna_preserves_drafts_and_orders_final_turns() {
 }
 
 #[tokio::test]
-async fn pause_commits_audio_keeps_connection_alive_and_resumes_without_timeline_gap() {
+async fn pause_commits_audio_keeps_connection_alive_and_resumes_without_timeline_gap()
+ {
     timeout(Duration::from_secs(12), async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("ws://{}", listener.local_addr().unwrap());
@@ -356,7 +358,8 @@ async fn pause_commits_audio_keeps_connection_alive_and_resumes_without_timeline
 }
 
 #[test]
-fn transcription_diagnostics_distinguish_quota_rate_configuration_and_unknown_failures() {
+fn transcription_diagnostics_distinguish_quota_rate_configuration_and_unknown_failures()
+ {
     for (code, expected) in [
         ("insufficient_quota", "额度不足"),
         ("rate_limit_exceeded", "请求速率"),
@@ -374,8 +377,9 @@ fn transcription_diagnostics_distinguish_quota_rate_configuration_and_unknown_fa
         assert!(message.contains("session.audio.input"));
         assert!(!message.contains("secret"));
     }
-    let message =
-        transcription_error(&json!({"error":{"code":"sk-secret-token","param":"Bearer secret"}}));
+    let message = transcription_error(
+        &json!({"error":{"code":"sk-secret-token","param":"Bearer secret"}}),
+    );
     assert!(!message.contains("secret"));
     assert!(!message.contains("账户"));
 }

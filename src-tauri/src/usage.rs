@@ -82,7 +82,8 @@ impl State {
             Provider::Soniox => crate::soniox::SAMPLE_RATE,
         });
         let supported = provider == Provider::Openai;
-        let transcription_usd = self.samples as f64 / rate as f64 / 60.0 * AUDIO_PER_MINUTE;
+        let transcription_usd =
+            self.samples as f64 / rate as f64 / 60.0 * AUDIO_PER_MINUTE;
         let translation_usd = self.tokens.estimate();
         let mut snapshot = Snapshot {
             session_id: session_id.into(),
@@ -91,7 +92,8 @@ impl State {
             input_tokens: self.tokens.input,
             cached_input_tokens: self.tokens.cached,
             output_tokens: self.tokens.output,
-            estimated_usd: supported.then_some(transcription_usd + translation_usd),
+            estimated_usd: supported
+                .then_some(transcription_usd + translation_usd),
             transcription_usd: supported.then_some(transcription_usd),
             translation_usd: supported.then_some(translation_usd),
             analysis_usd: None,
@@ -106,7 +108,9 @@ impl State {
 
     fn record_analysis(&mut self, tokens: Option<Tokens>) {
         self.analysis_requested = true;
-        match tokens.and_then(|tokens| self.analysis.unwrap_or_default().add(tokens)) {
+        match tokens
+            .and_then(|tokens| self.analysis.unwrap_or_default().add(tokens))
+        {
             Some(total) => self.analysis = Some(total),
             None => self.incomplete = true,
         }
@@ -115,7 +119,8 @@ impl State {
     fn record(&mut self, event: &StreamEvent) -> bool {
         match event {
             StreamEvent::AudioSent(samples) => {
-                if let Some(samples) = self.samples.checked_add(*samples as u64) {
+                if let Some(samples) = self.samples.checked_add(*samples as u64)
+                {
                     self.samples = samples;
                 } else {
                     self.incomplete = true;
@@ -164,9 +169,9 @@ impl Snapshot {
             cached: self.cached_input_tokens,
             output: self.output_tokens,
         };
-        let Some((tokens, total)) =
-            tokens.and_then(|tokens| previous.add(tokens).map(|total| (tokens, total)))
-        else {
+        let Some((tokens, total)) = tokens.and_then(|tokens| {
+            previous.add(tokens).map(|total| (tokens, total))
+        }) else {
             self.incomplete = true;
             return;
         };
@@ -300,7 +305,8 @@ mod tests {
     }
 
     #[test]
-    fn live_summary_usage_is_separate_from_translation_and_survives_snapshot_updates() {
+    fn live_summary_usage_is_separate_from_translation_and_survives_snapshot_updates()
+     {
         let mut state = state();
         let tokens = Tokens {
             input: 1000,

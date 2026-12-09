@@ -12,7 +12,10 @@ pub fn load_settings(storage: State<'_, Storage>) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-pub fn save_settings(storage: State<'_, Storage>, settings: Settings) -> Result<(), String> {
+pub fn save_settings(
+    storage: State<'_, Storage>,
+    settings: Settings,
+) -> Result<(), String> {
     storage.save_settings(settings)
 }
 

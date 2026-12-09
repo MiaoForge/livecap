@@ -52,7 +52,10 @@ pub struct KnowledgeLibrary {
     pub cache: KnowledgeCache,
 }
 
-pub fn combine_libraries(libraries: Vec<KnowledgeLibrary>, topic: &str) -> Option<KnowledgeCache> {
+pub fn combine_libraries(
+    libraries: Vec<KnowledgeLibrary>,
+    topic: &str,
+) -> Option<KnowledgeCache> {
     let topic = topic.to_lowercase();
     let words = topic_words(&topic);
     let mut caches: Vec<_> = libraries
@@ -102,7 +105,8 @@ pub fn combine_libraries(libraries: Vec<KnowledgeLibrary>, topic: &str) -> Optio
             if let Some(mut entry) = entries.pop_front()
                 && terms.insert(entry.term.trim().to_lowercase())
             {
-                entry.coverage_area = format!("{domain} {focus} {}", entry.coverage_area);
+                entry.coverage_area =
+                    format!("{domain} {focus} {}", entry.coverage_area);
                 output.entries.push(entry);
             }
         }
@@ -135,7 +139,9 @@ impl KnowledgeRequest {
         self.domain = self.domain.trim().into();
         self.focus = self.focus.trim().into();
         if !field(&self.domain, 120, true) || !field(&self.focus, 600, false) {
-            return Err("请填写领域（最多 120 字）和关注范围（最多 600 字）。".into());
+            return Err(
+                "请填写领域（最多 120 字）和关注范围（最多 600 字）。".into()
+            );
         }
         if self.source_urls.len() > 5 {
             return Err("最多可填写 5 个公开 HTTPS 参考链接。".into());
@@ -170,7 +176,8 @@ pub fn validate_public_url(value: &str) -> bool {
     {
         return false;
     }
-    let Some(host) = url.host_str().map(|host| host.trim_end_matches('.')) else {
+    let Some(host) = url.host_str().map(|host| host.trim_end_matches('.'))
+    else {
         return false;
     };
     let Some((_, suffix)) = host.rsplit_once('.') else {
@@ -270,7 +277,9 @@ impl KnowledgeCache {
         let mut known: HashSet<_> = self
             .entries
             .iter()
-            .flat_map(|entry| std::iter::once(&entry.term).chain(&entry.aliases))
+            .flat_map(|entry| {
+                std::iter::once(&entry.term).chain(&entry.aliases)
+            })
             .map(|term| term.to_ascii_lowercase())
             .collect();
         let mut urls: HashSet<_> = self
@@ -290,7 +299,8 @@ impl KnowledgeCache {
             let new_sources: Vec<_> = sources
                 .iter()
                 .filter(|source| {
-                    !urls.contains(&source.url) && entry.source_urls.contains(&source.url)
+                    !urls.contains(&source.url)
+                        && entry.source_urls.contains(&source.url)
                 })
                 .collect();
             if urls.len() + new_sources.len() > MAX_KNOWLEDGE_SOURCES {
@@ -369,7 +379,8 @@ impl KnowledgeCache {
                     meaning: &entry.meaning,
                     translation: &entry.translation,
                 };
-                let size = serde_json::to_string(&hint).ok()?.chars().count() + 1;
+                let size =
+                    serde_json::to_string(&hint).ok()?.chars().count() + 1;
                 remaining = remaining.checked_sub(size)?;
                 Some(hint)
             })
@@ -390,14 +401,20 @@ fn has_code_syntax(term: &str) -> bool {
         && term.split('/').all(|part| {
             !part.is_empty()
                 && part.bytes().all(|byte| {
-                    byte.is_ascii_uppercase() || byte.is_ascii_digit() || b"+#-".contains(&byte)
+                    byte.is_ascii_uppercase()
+                        || byte.is_ascii_digit()
+                        || b"+#-".contains(&byte)
                 })
         });
     (term.contains('/') && !slash_acronym)
-        || term.contains(['\t', '_', '`', '\\', '=', '[', ']', '{', '}', ';', '$', '%'])
+        || term.contains([
+            '\t', '_', '`', '\\', '=', '[', ']', '{', '}', ';', '$', '%',
+        ])
         || term.contains("::")
         || term.char_indices().any(|(index, character)| {
-            character == '(' && index > 0 && !term[..index].ends_with(char::is_whitespace)
+            character == '('
+                && index > 0
+                && !term[..index].ends_with(char::is_whitespace)
         })
         || term.split_whitespace().any(|word| {
             word.trim_start_matches(['(', '"', '\''])
@@ -409,7 +426,9 @@ pub(crate) fn valid_spoken_term(term: &str) -> bool {
     let term = term.trim();
     // Automatic vocabulary is for speech. Keep names such as C++, Node.js and
     // TableGen, but do not feed source syntax or command switches into ASR.
-    field(term, 80, true) && crate::openai::valid_keyword(term) && !has_code_syntax(term)
+    field(term, 80, true)
+        && crate::openai::valid_keyword(term)
+        && !has_code_syntax(term)
 }
 
 fn spoken_text(text: &str) -> String {
@@ -417,8 +436,8 @@ fn spoken_text(text: &str) -> String {
     text.split_whitespace()
         .filter(|word| {
             !has_code_syntax(word.trim_matches([
-                '.', ',', '!', '?', ';', '"', '\'', '“', '”', '‘', '’', '。', '，', '！', '？',
-                '、',
+                '.', ',', '!', '?', ';', '"', '\'', '“', '”', '‘', '’', '。',
+                '，', '！', '？', '、',
             ]))
         })
         .collect::<Vec<_>>()
@@ -441,7 +460,12 @@ pub(crate) fn contains_term(text: &str, term: &str) -> bool {
 fn topic_words(text: &str) -> HashSet<&str> {
     text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| word.chars().count() >= 2)
-        .filter(|word| !matches!(*word, "the" | "of" | "and" | "for" | "in" | "to" | "with"))
+        .filter(|word| {
+            !matches!(
+                *word,
+                "the" | "of" | "and" | "for" | "in" | "to" | "with"
+            )
+        })
         .collect()
 }
 
@@ -472,7 +496,8 @@ fn hotword_key(term: &str) -> String {
     base.to_lowercase()
         .chars()
         .filter(|character| {
-            !character.is_whitespace() && !matches!(character, '-' | '‐' | '‑' | '–')
+            !character.is_whitespace()
+                && !matches!(character, '-' | '‐' | '‑' | '–')
         })
         .collect()
 }
@@ -517,7 +542,9 @@ pub fn merge_asr_terms(
                 .collect::<Vec<_>>()
                 .join(" ")
                 .to_lowercase();
-            let description = format!("{} {}", entry.meaning, entry.translation).to_lowercase();
+            let description =
+                format!("{} {}", entry.meaning, entry.translation)
+                    .to_lowercase();
             words
                 .iter()
                 .map(|word| {
@@ -599,7 +626,10 @@ impl Generation {
         }
     }
 
-    pub fn edit<T>(&self, operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    pub fn edit<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
         let state = self.0.lock().map_err(|_| INVALID_CACHE)?;
         if state.is_some() {
             return Err("请先取消正在生成的知识缓存。".into());
@@ -620,7 +650,10 @@ impl Ticket<'_> {
         }
     }
 
-    pub fn commit<T>(&self, operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    pub fn commit<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
         let state = self.generation.0.lock().map_err(|_| INVALID_CACHE)?;
         if !state.as_ref().is_some_and(Option::is_some) {
             return Err(CANCELLED.into());
@@ -670,11 +703,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn multiple_libraries_share_keyword_budget_and_disabled_domains_are_excluded() {
+    fn multiple_libraries_share_keyword_budget_and_disabled_domains_are_excluded()
+     {
         let terms: Vec<_> = (0..150)
             .map(|index| format!("CompilerTerm{index}"))
             .collect();
-        let mut large = sample_cache(&terms.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut large =
+            sample_cache(&terms.iter().map(String::as_str).collect::<Vec<_>>());
         large.domain = "Programming".into();
         let mut design = sample_cache(&["Figma", "Typography"]);
         design.domain = "Design".into();
@@ -761,7 +796,8 @@ mod tests {
     #[test]
     fn code_entries_and_aliases_do_not_enter_translation_hints_or_asr() {
         let mut cache = sample_cache(&["__attribute__", "-O2", "AST", "Sema"]);
-        cache.entries[2].aliases = vec!["--ast-dump".into(), "syntax tree".into()];
+        cache.entries[2].aliases =
+            vec!["--ast-dump".into(), "syntax tree".into()];
         let context = VecDeque::from(["__attribute__ -O2 --ast-dump".into()]);
         assert!(
             cache
@@ -772,7 +808,10 @@ mod tests {
             cache.retrieve("syntax tree", &VecDeque::new(), &[])[0].term,
             "AST"
         );
-        assert_eq!(cache.retrieve("AST;", &VecDeque::new(), &[])[0].term, "AST");
+        assert_eq!(
+            cache.retrieve("AST;", &VecDeque::new(), &[])[0].term,
+            "AST"
+        );
         assert_eq!(
             cache.retrieve("Sema,", &VecDeque::new(), &[])[0].term,
             "Sema"
@@ -828,8 +867,10 @@ mod tests {
 
     #[test]
     fn generated_cache_has_no_business_entry_count_cap() {
-        let terms: Vec<_> = (0..150).map(|index| format!("Term{index}")).collect();
-        let cache = sample_cache(&terms.iter().map(String::as_str).collect::<Vec<_>>());
+        let terms: Vec<_> =
+            (0..150).map(|index| format!("Term{index}")).collect();
+        let cache =
+            sample_cache(&terms.iter().map(String::as_str).collect::<Vec<_>>());
         cache.validate_generated().unwrap();
         assert_eq!(cache.entries.len(), 150);
     }
@@ -846,13 +887,18 @@ mod tests {
             entry.aliases = vec!["PGO".into()];
         }
         assert_eq!(
-            merge_asr_terms(&[], Some(&cache), "LLVM profile-guided optimization"),
+            merge_asr_terms(
+                &[],
+                Some(&cache),
+                "LLVM profile-guided optimization"
+            ),
             ["Profile-Guided Optimization", "PGO", "Loop Optimization"],
         );
     }
 
     #[test]
-    fn meeting_topic_prioritizes_relevant_terms_outside_the_default_keyword_budget() {
+    fn meeting_topic_prioritizes_relevant_terms_outside_the_default_keyword_budget()
+     {
         let names: Vec<_> = (0..30).map(|i| format!("IR term {i}")).collect();
         let mut names: Vec<_> = names.iter().map(String::as_str).collect();
         names.extend(["Sema", "QualType"]);
@@ -904,14 +950,21 @@ mod tests {
 
     #[test]
     fn retrieval_and_asr_vocabulary_are_bounded() {
-        let terms: Vec<_> = (0..32).map(|index| format!("Term{index}")).collect();
-        let mut cache = sample_cache(&terms.iter().map(String::as_str).collect::<Vec<_>>());
+        let terms: Vec<_> =
+            (0..32).map(|index| format!("Term{index}")).collect();
+        let mut cache =
+            sample_cache(&terms.iter().map(String::as_str).collect::<Vec<_>>());
         cache.entries[0].aliases.push("Important alias".into());
-        let merged = merge_asr_terms(&["Manual".into(), "term0".into()], Some(&cache), "");
+        let merged = merge_asr_terms(
+            &["Manual".into(), "term0".into()],
+            Some(&cache),
+            "",
+        );
         assert_eq!(merged.len(), 26);
         assert_eq!(&merged[..4], ["Manual", "term0", "Term1", "Term2"]);
         assert!(!merged.iter().any(|term| term == "Important alias"));
-        let manual: Vec<_> = (0..98).map(|index| format!("Manual{index}")).collect();
+        let manual: Vec<_> =
+            (0..98).map(|index| format!("Manual{index}")).collect();
         assert_eq!(merge_asr_terms(&manual, Some(&cache), "").len(), 100);
         let source = terms.join(" ");
         let context = VecDeque::new();
@@ -921,7 +974,10 @@ mod tests {
         }
         let hints = cache.retrieve(&source, &context, &[]);
         assert!(hints.len() < MAX_HINTS);
-        assert!(serde_json::to_string(&hints).unwrap().chars().count() <= MAX_HINT_CHARS);
+        assert!(
+            serde_json::to_string(&hints).unwrap().chars().count()
+                <= MAX_HINT_CHARS
+        );
     }
 
     #[tokio::test]
@@ -940,7 +996,9 @@ mod tests {
         );
         assert!(
             ticket
-                .commit(|| -> Result<(), String> { panic!("cancelled ticket wrote cache") })
+                .commit(|| -> Result<(), String> {
+                    panic!("cancelled ticket wrote cache")
+                })
                 .is_err()
         );
         assert!(generation.begin().is_err());

@@ -94,9 +94,12 @@ fn extraction(entries: Value) -> Value {
     })
 }
 
-fn mock_responses(responses: Vec<Value>) -> (String, thread::JoinHandle<Vec<Value>>) {
+fn mock_responses(
+    responses: Vec<Value>,
+) -> (String, thread::JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}/v1/responses", listener.local_addr().unwrap());
+    let endpoint =
+        format!("http://{}/v1/responses", listener.local_addr().unwrap());
     let thread = thread::spawn(move || {
         responses.into_iter().map(|response| {
                 let (mut socket, _) = listener.accept().unwrap();
@@ -167,7 +170,8 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     );
     assert_eq!(search["include"], json!(["web_search_call.action.sources"]));
     assert_eq!(search["max_tool_calls"], 4);
-    let input: Value = serde_json::from_str(search["input"].as_str().unwrap()).unwrap();
+    let input: Value =
+        serde_json::from_str(search["input"].as_str().unwrap()).unwrap();
     assert_eq!(input["starting_urls"], json!([DOCS]));
     assert_eq!(input["coverage_area"], "AST");
 
@@ -179,15 +183,18 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     let schema = &extract["text"]["format"]["schema"];
     assert!(schema["properties"]["entries"].get("maxItems").is_none());
     assert_eq!(
-        schema["properties"]["entries"]["items"]["properties"]["coverageArea"]["enum"],
+        schema["properties"]["entries"]["items"]["properties"]["coverageArea"]
+            ["enum"],
         json!(["AST"])
     );
     assert!(extract.get("max_output_tokens").is_none());
-    let input: Value = serde_json::from_str(extract["input"].as_str().unwrap()).unwrap();
+    let input: Value =
+        serde_json::from_str(extract["input"].as_str().unwrap()).unwrap();
     assert_eq!(input["retrieved_urls"], json!([DOCS, OTHER_DOCS]));
     assert_eq!(input["coverage_areas"], json!(["AST"]));
     for (request, area) in requests[5..9].iter().zip(areas()) {
-        let input: Value = serde_json::from_str(request["input"].as_str().unwrap()).unwrap();
+        let input: Value =
+            serde_json::from_str(request["input"].as_str().unwrap()).unwrap();
         assert_eq!(input["coverage_areas"], json!([area]));
         assert_eq!(
             input["research_brief"]
@@ -277,7 +284,13 @@ fn rejects_malformed_entries_and_marks_partial_usage() {
     let mut unexpected = entry("Clang AST", DOCS);
     unexpected["unexpected"] = json!(true);
     assert_eq!(
-        extract_entries(&extraction(json!([unexpected])), &sources, true, &areas()).unwrap_err(),
+        extract_entries(
+            &extraction(json!([unexpected])),
+            &sources,
+            true,
+            &areas()
+        )
+        .unwrap_err(),
         format!("{INVALID_ENTRIES}{FAILURE_NOTE}")
     );
     let ungrounded = extraction(json!([entry(
@@ -315,7 +328,8 @@ async fn search_without_reading_uses_remaining_calls_to_read_a_source() {
     .unwrap();
     let requests = mock.join().unwrap();
     assert_eq!(requests[1]["max_tool_calls"], MAX_SEARCH_CALLS - 1);
-    let input: Value = serde_json::from_str(requests[1]["input"].as_str().unwrap()).unwrap();
+    let input: Value =
+        serde_json::from_str(requests[1]["input"].as_str().unwrap()).unwrap();
     assert_eq!(input["candidate_urls"][0], DOCS);
     assert_eq!(sources[0].url, DOCS);
     assert_eq!(calls, 2);
@@ -458,14 +472,18 @@ async fn coverage_gaps_trigger_one_targeted_supplement_round() {
     .unwrap();
     let requests = mock.join().unwrap();
     assert_eq!(requests.len(), 13);
-    for (request, area) in requests[9..12].iter().zip(["Sema", "LLVM IR", "CodeGen"]) {
-        let input: Value = serde_json::from_str(request["input"].as_str().unwrap()).unwrap();
+    for (request, area) in
+        requests[9..12].iter().zip(["Sema", "LLVM IR", "CodeGen"])
+    {
+        let input: Value =
+            serde_json::from_str(request["input"].as_str().unwrap()).unwrap();
         assert_eq!(input["coverage_area"], area);
     }
     assert_eq!(cache.entries.len(), 4);
     assert_eq!(cache.entries[0].term, "Clang AST");
     assert_eq!(cache.entries[1].term, "TableGen");
-    let input: Value = serde_json::from_str(requests[12]["input"].as_str().unwrap()).unwrap();
+    let input: Value =
+        serde_json::from_str(requests[12]["input"].as_str().unwrap()).unwrap();
     assert_eq!(
         input["coverage_areas"],
         json!(["Sema", "LLVM IR", "CodeGen"])
@@ -484,7 +502,11 @@ async fn coverage_gaps_trigger_one_targeted_supplement_round() {
     let events = progress.lock().unwrap();
     let completed = events
         .iter()
-        .find(|event| event.stage == "supplementing" && event.completed == 3 && event.total == 3)
+        .find(|event| {
+            event.stage == "supplementing"
+                && event.completed == 3
+                && event.total == 3
+        })
         .unwrap();
     assert_eq!(completed.area.as_deref(), Some("CodeGen"));
 }
@@ -520,7 +542,8 @@ async fn partial_coverage_after_the_supplement_round_preserves_valid_entries() {
 }
 
 #[tokio::test]
-async fn meeting_learning_searches_only_new_spoken_terms_and_keeps_verified_matches() {
+async fn meeting_learning_searches_only_new_spoken_terms_and_keeps_verified_matches()
+ {
     let detected = json!({
         "status": "completed",
         "output": [message(r#"{"terms":["PGO","Sema","Not spoken"]}"#, json!([]))],
@@ -596,17 +619,15 @@ async fn reads_live_official_document_corpus() {
         ("clang-tidy/index.html", "Clang-Tidy"),
     ] {
         let index = urls.iter().position(|url| url.ends_with(path)).unwrap();
-        assert!(
-            corpus[index]
-                .1
-                .iter()
-                .any(|batch| batch.to_lowercase().contains(&expected.to_lowercase()))
-        );
+        assert!(corpus[index].1.iter().any(|batch| {
+            batch.to_lowercase().contains(&expected.to_lowercase())
+        }));
     }
 }
 
 #[tokio::test]
-async fn official_document_batch_sends_sections_and_accepts_source_backed_terms() {
+async fn official_document_batch_sends_sections_and_accepts_source_backed_terms()
+ {
     let (endpoint, mock) = mock_responses(vec![extraction(json!([
         entry("Sema", DOCS),
         entry("Unrelated", OTHER_DOCS),
@@ -623,7 +644,8 @@ async fn official_document_batch_sends_sections_and_accepts_source_backed_terms(
     .await
     .unwrap();
     let payload = mock.join().unwrap().pop().unwrap();
-    let input: Value = serde_json::from_str(payload["input"].as_str().unwrap()).unwrap();
+    let input: Value =
+        serde_json::from_str(payload["input"].as_str().unwrap()).unwrap();
     assert_eq!(input["document_url"], DOCS);
     assert!(
         input["document_sections"]
@@ -651,7 +673,8 @@ fn explicit_reference_outside_llvm_removes_the_automatic_domain_filter() {
     assert!(!llvm_only);
     let payload = research_payload(&request, llvm_only, "AST");
     assert!(payload["tools"][0].get("filters").is_none());
-    let input: Value = serde_json::from_str(payload["input"].as_str().unwrap()).unwrap();
+    let input: Value =
+        serde_json::from_str(payload["input"].as_str().unwrap()).unwrap();
     assert_eq!(
         input["starting_urls"][1],
         "https://github.com/llvm/llvm-project"

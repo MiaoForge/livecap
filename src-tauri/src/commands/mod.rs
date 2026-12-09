@@ -16,7 +16,8 @@ impl CaptionWindowPlacement {
         #[cfg(target_os = "linux")]
         let compositor_managed = {
             use gtk::gdk::{Display, prelude::DisplayExtManual};
-            Display::default().is_some_and(|display| display.backend().is_wayland())
+            Display::default()
+                .is_some_and(|display| display.backend().is_wayland())
         };
         #[cfg(not(target_os = "linux"))]
         let compositor_managed = false;
@@ -31,7 +32,9 @@ pub struct AppUpdateInfo {
 }
 
 #[tauri::command]
-pub fn caption_window_uses_compositor(placement: State<'_, CaptionWindowPlacement>) -> bool {
+pub fn caption_window_uses_compositor(
+    placement: State<'_, CaptionWindowPlacement>,
+) -> bool {
     placement.compositor_managed
 }
 

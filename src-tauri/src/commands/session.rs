@@ -1,6 +1,6 @@
 use crate::{
-    audio, credentials::Credentials, records::SessionMode, session::Sessions, storage::Storage,
-    transcript::Provider,
+    audio, credentials::Credentials, records::SessionMode, session::Sessions,
+    storage::Storage, transcript::Provider,
 };
 use tauri::{AppHandle, State};
 
@@ -21,7 +21,9 @@ pub async fn start_session(
     if !consent {
         return Err(match mode {
             SessionMode::Subtitle => "请确认同意将系统音频发送给所选服务。",
-            SessionMode::Meeting => "请确认同意保存录音并将系统音频发送给所选服务。",
+            SessionMode::Meeting => {
+                "请确认同意保存录音并将系统音频发送给所选服务。"
+            }
         }
         .into());
     }
@@ -46,9 +48,11 @@ pub async fn start_session(
     };
     let meeting_topic = (mode == SessionMode::Meeting).then_some(topic);
     let include_microphone = settings.captures_microphone(mode);
-    tauri::async_runtime::spawn_blocking(move || audio::request_access(include_microphone))
-        .await
-        .map_err(|_| "无法请求音频采集权限。")??;
+    tauri::async_runtime::spawn_blocking(move || {
+        audio::request_access(include_microphone)
+    })
+    .await
+    .map_err(|_| "无法请求音频采集权限。")??;
     sessions.start(app, settings, &key, session_id, cache, meeting_topic)
 }
 

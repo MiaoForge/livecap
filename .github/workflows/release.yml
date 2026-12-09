@@ -63,7 +63,8 @@ jobs:
       - name: Build signed Windows installer
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+            ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
             throw 'Set the TAURI_SIGNING_PRIVATE_KEY repository secret.'
@@ -110,10 +111,15 @@ jobs:
       - name: Build macOS Apple Silicon application
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run tauri -- build --ci --target aarch64-apple-darwin --bundles app,dmg --config "$RUNNER_TEMP/livecap-release.json" -- --locked
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+            ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run:
+          npm run tauri -- build --ci --target aarch64-apple-darwin --bundles
+          app,dmg --config "$RUNNER_TEMP/livecap-release.json" -- --locked
       - name: Verify application signatures in macOS artifacts
-        run: node scripts/verify-macos-bundles.mjs src-tauri/target/aarch64-apple-darwin/release/bundle --updater
+        run:
+          node scripts/verify-macos-bundles.mjs
+          src-tauri/target/aarch64-apple-darwin/release/bundle --updater
       - name: Publish macOS assets and extend update manifest
         env:
           GH_TOKEN: ${{ github.token }}

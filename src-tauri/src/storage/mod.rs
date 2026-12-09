@@ -108,13 +108,16 @@ impl Storage {
         Ok(Self(Mutex::new(connection)))
     }
 
-    pub(super) fn connection(&self) -> Result<MutexGuard<'_, Connection>, String> {
+    pub(super) fn connection(
+        &self,
+    ) -> Result<MutexGuard<'_, Connection>, String> {
         self.0.lock().map_err(|_| STORAGE_ERROR.into())
     }
 }
 
 fn migrate(connection: &Connection) -> rusqlite::Result<()> {
-    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version: i64 =
+        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version < 1 {
         connection.execute_batch(
             "INSERT OR IGNORE INTO knowledge_libraries (id, domain, focus, data)

@@ -22,26 +22,36 @@ Livecap 翻译电脑正在播放的声音。看视频或参会时，可以在可
 - **知识空间**从公开资料整理领域术语，供后续会话复用。
 - **用量**显示字幕、会议和知识准备的预计费用。
 
-Livecap 使用你配置的 OpenAI 或 Soniox API Key，并通过 Windows 凭据管理器、macOS 钥匙串或 Linux Secret Service 保存密钥。所选服务会收到当前播放设备的声音，包括其他应用和通知音。会议默认还会采集系统默认麦克风，可在开始前进入「设置 → 通用」关闭“会议麦克风”。详见[使用指南](docs/getting-started.md)。
+Livecap 使用你配置的 OpenAI 或 Soniox API
+Key，并通过 Windows 凭据管理器、macOS 钥匙串或 Linux Secret
+Service 保存密钥。所选服务会收到当前播放设备的声音，包括其他应用和通知音。会议默认还会采集系统默认麦克风，可在开始前进入「设置 → 通用」关闭“会议麦克风”。详见[使用指南](docs/getting-started.md)。
 
 ## 获取 Livecap
 
-发布流程构建 Windows x64 安装包和 macOS Apple Silicon 磁盘映像，通过 [GitHub Releases](https://github.com/MiaoForge/livecap/releases) 分发。发布版可在「设置 → 通用」检查更新。
+发布流程构建 Windows x64 安装包和 macOS Apple Silicon 磁盘映像，通过
+[GitHub Releases](https://github.com/MiaoForge/livecap/releases)
+分发。发布版可在「设置 → 通用」检查更新。
 
 ### 快速开始
 
-在 **Windows** 上安装 Node.js 24、Rust MSVC 工具链、Visual Studio C++ Build Tools 和 WebView2，然后在项目目录运行：
+在 **Windows** 上安装 Node.js 24、Rust MSVC 工具链、Visual Studio C++ Build
+Tools 和 WebView2，然后在项目目录运行：
 
 ```powershell
 npm ci
 npm run tauri dev
 ```
 
-在 **macOS 13 及以上的 Apple Silicon Mac** 上安装 Node.js 24、稳定版 Rust 和 Xcode Command Line Tools（`xcode-select --install`），在终端运行相同命令。首次采集需在系统设置的“隐私与安全性 → 屏幕与系统音频录制”中授权，并按提示重启应用。详见 [macOS 配置与验证指南](docs/macos.md)。
+在 **macOS 13 及以上的 Apple Silicon Mac** 上安装 Node.js
+24、稳定版 Rust 和 Xcode Command Line
+Tools（`xcode-select --install`），在终端运行相同命令。首次采集需在系统设置的“隐私与安全性 → 屏幕与系统音频录制”中授权，并按提示重启应用。详见
+[macOS 配置与验证指南](docs/macos.md)。
 
-在 **Linux** 上可[从源码构建](docs/development.md#linux)，通过 PulseAudio 或 PipeWire 的 PulseAudio 服务采集系统播放音频及麦克风。
+在 **Linux**
+上可[从源码构建](docs/development.md#linux)，通过 PulseAudio 或 PipeWire 的 PulseAudio 服务采集系统播放音频及麦克风。
 
-启动后在「设置 → 连接服务」选择 OpenAI 或 Soniox 并保存 API Key，即可开始字幕翻译或会议翻译。
+启动后在「设置 → 连接服务」选择 OpenAI 或 Soniox 并保存 API
+Key，即可开始字幕翻译或会议翻译。
 
 ## 文档
 

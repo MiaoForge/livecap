@@ -63,7 +63,10 @@ impl AudioFeed {
             if state.sender.is_closed() {
                 return Ok(false);
             }
-            if state.paused || generation.is_some_and(|generation| generation != state.generation) {
+            if state.paused
+                || generation
+                    .is_some_and(|generation| generation != state.generation)
+            {
                 return Ok(true);
             }
             state.sender.clone()
@@ -72,7 +75,9 @@ impl AudioFeed {
         match sender.try_send(Packet::Pcm(packet.to_vec())) {
             Ok(()) => Ok(true),
             Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
-            Err(mpsc::error::TrySendError::Full(_)) => Err("网络发送跟不上音频采集，已停止转写。"),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                Err("网络发送跟不上音频采集，已停止转写。")
+            }
         }
     }
 }
@@ -82,7 +87,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pause_discards_audio_for_both_recording_and_provider_and_preserves_boundaries() {
+    fn pause_discards_audio_for_both_recording_and_provider_and_preserves_boundaries()
+     {
         let (tx, mut rx) = mpsc::channel(8);
         let feed = AudioFeed::new(tx);
         let mut recorded = Vec::new();
@@ -129,7 +135,9 @@ mod tests {
         drop(rx);
         assert!(
             !feed
-                .forward(&[5, 6], None, |_| panic!("closed stream must not record"))
+                .forward(&[5, 6], None, |_| panic!(
+                    "closed stream must not record"
+                ))
                 .unwrap()
         );
     }

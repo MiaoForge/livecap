@@ -37,7 +37,8 @@ fn cancellation_before_start_never_opens_a_stream() {
 
 #[test]
 #[ignore = "requires the isolated PipeWire fixtures from scripts/test-linux-audio.sh"]
-fn captures_default_playback_and_optional_mic_and_discards_audio_during_pause() {
+fn captures_default_playback_and_optional_mic_and_discards_audio_during_pause()
+{
     assert!(std::env::var("PULSE_SERVER").is_ok());
     assert_eq!(pactl(&["get-default-sink"]).trim(), SYSTEM_SINK);
     assert_eq!(pactl(&["get-default-source"]).trim(), MICROPHONE);
@@ -64,7 +65,9 @@ fn captures_default_playback_and_optional_mic_and_discards_audio_during_pause() 
                     stop,
                     ready,
                     audio.clone(),
-                    |pcm, generation| audio.forward(pcm, generation, |_| Ok(())),
+                    |pcm, generation| {
+                        audio.forward(pcm, generation, |_| Ok(()))
+                    },
                 )
             })
         };
@@ -108,7 +111,10 @@ fn captures_default_playback_and_optional_mic_and_discards_audio_during_pause() 
             thread::sleep(Duration::from_millis(150));
             drop(paused_tone);
             thread::sleep(Duration::from_millis(100));
-            assert_eq!(received.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+            assert_eq!(
+                received.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            );
             audio.set_paused(false).unwrap();
             assert_eq!(next_packet(&mut received), Packet::Resumed);
             let mut resumed = false;
@@ -141,9 +147,14 @@ fn next_packet(packets: &mut mpsc::Receiver<Packet>) -> Packet {
     loop {
         match packets.try_recv() {
             Ok(packet) => return packet,
-            Err(mpsc::error::TryRecvError::Disconnected) => panic!("capture ended early"),
+            Err(mpsc::error::TryRecvError::Disconnected) => {
+                panic!("capture ended early")
+            }
             Err(mpsc::error::TryRecvError::Empty) => {
-                assert!(Instant::now() < deadline, "capture stopped sending packets");
+                assert!(
+                    Instant::now() < deadline,
+                    "capture stopped sending packets"
+                );
                 thread::sleep(POLL_INTERVAL);
             }
         }
@@ -159,11 +170,17 @@ fn pactl(args: &[&str]) -> String {
 fn wait_for_stream_count(expected: usize) {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
-        let outputs: Vec<serde_json::Value> =
-            serde_json::from_str(&pactl(&["--format=json", "list", "source-outputs"])).unwrap();
+        let outputs: Vec<serde_json::Value> = serde_json::from_str(&pactl(&[
+            "--format=json",
+            "list",
+            "source-outputs",
+        ]))
+        .unwrap();
         let count = outputs
             .iter()
-            .filter(|output| output["properties"]["application.name"] == "Livecap")
+            .filter(|output| {
+                output["properties"]["application.name"] == "Livecap"
+            })
             .count();
         if count == expected {
             return;
@@ -217,13 +234,13 @@ impl Drop for Tone {
 
 fn tone_level(pcm: &[u8], rate: u32, frequency: f64) -> f64 {
     let (samples, _) = pcm.as_chunks::<2>();
-    let (sin, cos) = samples
-        .iter()
-        .enumerate()
-        .fold((0.0, 0.0), |(sin, cos), (index, sample)| {
+    let (sin, cos) = samples.iter().enumerate().fold(
+        (0.0, 0.0),
+        |(sin, cos), (index, sample)| {
             let phase = index as f64 * TAU * frequency / f64::from(rate);
             let sample = f64::from(i16::from_le_bytes(*sample));
             (sin + sample * phase.sin(), cos + sample * phase.cos())
-        });
+        },
+    );
     2.0 * sin.hypot(cos) / samples.len() as f64
 }

@@ -80,7 +80,8 @@ impl State {
             .iter()
             .filter(|token| token.is_final_original())
             .collect();
-        let text: String = tokens.iter().map(|token| token.text.as_str()).collect();
+        let text: String =
+            tokens.iter().map(|token| token.text.as_str()).collect();
         if text.trim().is_empty() {
             return;
         }
@@ -110,7 +111,8 @@ impl State {
                 .then(|| tokens.first().and_then(|token| token.start_ms))
                 .flatten(),
         });
-        while self.pending_chars > MAX_PENDING_CHARS || self.pending.len() > 256 {
+        while self.pending_chars > MAX_PENDING_CHARS || self.pending.len() > 256
+        {
             if let Some(old) = self.pending.pop_front() {
                 self.pending_chars -= old.text.chars().count();
                 self.truncated = true;
@@ -204,7 +206,10 @@ pub struct LiveSummary {
 }
 
 impl LiveSummary {
-    pub fn new(session_id: &str, publish: impl Fn(&SummaryView) + Send + Sync + 'static) -> Self {
+    pub fn new(
+        session_id: &str,
+        publish: impl Fn(&SummaryView) + Send + Sync + 'static,
+    ) -> Self {
         Self {
             state: Arc::new(Mutex::new(State {
                 pending: VecDeque::new(),
@@ -280,8 +285,13 @@ impl LiveSummary {
             let (result, source_times) = match input {
                 Ok(input) => {
                     let times = input.source_times();
-                    let (result, usage) =
-                        record_ai::summarize_live(endpoint, auth.clone(), input, language).await;
+                    let (result, usage) = record_ai::summarize_live(
+                        endpoint,
+                        auth.clone(),
+                        input,
+                        language,
+                    )
+                    .await;
                     account(usage);
                     (result, times)
                 }
@@ -304,7 +314,13 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn event(text: &str, final_text: bool, lane: &str, session: &str, ms: u64) -> StreamEvent {
+    fn event(
+        text: &str,
+        final_text: bool,
+        lane: &str,
+        session: &str,
+        ms: u64,
+    ) -> StreamEvent {
         StreamEvent::Transcript(
             serde_json::from_value(json!({
                 "session_id":session, "finished":false,
@@ -359,7 +375,8 @@ mod tests {
     }
 
     #[test]
-    fn updates_merge_previous_points_and_preserve_speech_arriving_during_a_request() {
+    fn updates_merge_previous_points_and_preserve_speech_arriving_during_a_request()
+     {
         let worker = LiveSummary::new("meeting", |_| {});
         let mut state = worker.state.lock().unwrap();
         state.observe(&event(
@@ -460,14 +477,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn worker_sends_provisional_source_backed_requests_and_accounts_before_publishing() {
+    async fn worker_sends_provisional_source_backed_requests_and_accounts_before_publishing()
+     {
         use std::{
             io::{BufRead, BufReader, Read, Write},
             net::TcpListener,
             thread,
         };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/v1/responses", listener.local_addr().unwrap());
+        let endpoint =
+            format!("http://{}/v1/responses", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             socket
@@ -518,7 +537,8 @@ mod tests {
             "meeting",
             1000,
         ));
-        worker.state.lock().unwrap().last_attempt = Instant::now() - Duration::from_secs(60);
+        worker.state.lock().unwrap().last_attempt =
+            Instant::now() - Duration::from_secs(60);
         let usage = Mutex::new(Vec::new());
         worker
             .run(
@@ -544,7 +564,8 @@ mod tests {
         assert_eq!(usage.lock().unwrap()[0].unwrap().input, 100);
         let published = published.lock().unwrap();
         assert_eq!(published.last().unwrap().phase, "stopped");
-        let result = published.iter().find(|view| view.phase == "ready").unwrap();
+        let result =
+            published.iter().find(|view| view.phase == "ready").unwrap();
         assert_eq!(result.revision, 1);
         assert_eq!(
             result.content.as_ref().unwrap().timeline[0].start_ms,
@@ -559,7 +580,13 @@ mod tests {
         let worker = LiveSummary::new("meeting", move |view| {
             sink.lock().unwrap().push(view.clone())
         });
-        worker.observe(&event(&"Text ".repeat(50), true, "original", "meeting", 0));
+        worker.observe(&event(
+            &"Text ".repeat(50),
+            true,
+            "original",
+            "meeting",
+            0,
+        ));
         worker
             .run(
                 "http://127.0.0.1:1",

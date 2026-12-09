@@ -18,12 +18,17 @@ impl Storage {
         read_latest_knowledge(&connection)
     }
 
-    pub fn list_knowledge_libraries(&self) -> Result<Vec<KnowledgeLibrary>, String> {
+    pub fn list_knowledge_libraries(
+        &self,
+    ) -> Result<Vec<KnowledgeLibrary>, String> {
         let connection = self.connection()?;
         read_knowledge_libraries(&connection)
     }
 
-    pub fn active_knowledge(&self, topic: &str) -> Result<Option<KnowledgeCache>, String> {
+    pub fn active_knowledge(
+        &self,
+        topic: &str,
+    ) -> Result<Option<KnowledgeCache>, String> {
         Ok(crate::knowledge::combine_libraries(
             self.list_knowledge_libraries()?,
             topic,
@@ -36,7 +41,8 @@ impl Storage {
         enabled: bool,
     ) -> Result<KnowledgeCache, String> {
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         let data: String = transaction
             .query_row(
                 "SELECT data FROM knowledge_libraries WHERE id = ?1",
@@ -48,7 +54,8 @@ impl Storage {
             .ok_or("知识领域不存在。")?;
         let mut cache = decode_knowledge(&data)?;
         cache.enabled = enabled && !cache.entries.is_empty();
-        let encoded = serde_json::to_string(&cache).map_err(|_| STORAGE_ERROR)?;
+        let encoded =
+            serde_json::to_string(&cache).map_err(|_| STORAGE_ERROR)?;
         transaction
             .execute(
                 "UPDATE knowledge_libraries SET data = ?2 WHERE id = ?1",
@@ -59,7 +66,9 @@ impl Storage {
         Ok(cache)
     }
 
-    pub fn list_knowledge_usage(&self) -> Result<Vec<KnowledgeUsageEntry>, String> {
+    pub fn list_knowledge_usage(
+        &self,
+    ) -> Result<Vec<KnowledgeUsageEntry>, String> {
         let connection = self.connection()?;
         let mut query = connection
             .prepare(
@@ -74,7 +83,8 @@ impl Storage {
                     id: row.get(0)?,
                     domain: row.get(1)?,
                     created_at: row.get(2)?,
-                    usage: json_column(row, 3)?.ok_or(rusqlite::Error::InvalidQuery)?,
+                    usage: json_column(row, 3)?
+                        .ok_or(rusqlite::Error::InvalidQuery)?,
                 })
             })
             .map_err(|_| STORAGE_ERROR)?
@@ -82,28 +92,40 @@ impl Storage {
             .map_err(|_| STORAGE_ERROR.into())
     }
 
-    pub fn replace_knowledge(&self, mut cache: KnowledgeCache) -> Result<KnowledgeCache, String> {
+    pub fn replace_knowledge(
+        &self,
+        mut cache: KnowledgeCache,
+    ) -> Result<KnowledgeCache, String> {
         cache.retain_spoken_terms();
         cache.validate_generated()?;
-        let usage = serde_json::to_string(&cache.usage).map_err(|_| STORAGE_ERROR)?;
+        let usage =
+            serde_json::to_string(&cache.usage).map_err(|_| STORAGE_ERROR)?;
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         if let Some(previous) = read_knowledge_libraries(&transaction)?
             .into_iter()
             .map(|library| library.cache)
-            .find(|previous| previous.domain == cache.domain && previous.focus == cache.focus)
+            .find(|previous| {
+                previous.domain == cache.domain && previous.focus == cache.focus
+            })
         {
             let learned = previous
                 .entries
                 .into_iter()
-                .filter(|entry| entry.coverage_area == crate::knowledge_generate::MEETING_AREA)
+                .filter(|entry| {
+                    entry.coverage_area
+                        == crate::knowledge_generate::MEETING_AREA
+                })
                 .collect();
             cache.merge_meeting_entries(previous.sources, learned);
         }
         cache.updated_at = transaction
-            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+                [],
+                |row| row.get(0),
+            )
             .map_err(|_| STORAGE_ERROR)?;
         cache.enabled = true;
         upsert_knowledge_library(&transaction, &cache)?;
@@ -117,20 +139,28 @@ impl Storage {
         Ok(cache)
     }
 
-    pub fn append_meeting_knowledge(&self, mut incoming: KnowledgeCache) -> Result<usize, String> {
+    pub fn append_meeting_knowledge(
+        &self,
+        mut incoming: KnowledgeCache,
+    ) -> Result<usize, String> {
         let mut connection = self.connection()?;
-        let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
+        let transaction =
+            connection.transaction().map_err(|_| STORAGE_ERROR)?;
         let now: String = transaction
-            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+                [],
+                |row| row.get(0),
+            )
             .map_err(|_| STORAGE_ERROR)?;
         incoming.retain_spoken_terms();
-        let usage = serde_json::to_string(&incoming.usage).map_err(|_| STORAGE_ERROR)?;
+        let usage = serde_json::to_string(&incoming.usage)
+            .map_err(|_| STORAGE_ERROR)?;
         let mut added = incoming.entries.len();
         if added != 0 {
             if let Some(mut cache) = read_latest_knowledge(&transaction)? {
-                added = cache.merge_meeting_entries(incoming.sources, incoming.entries);
+                added = cache
+                    .merge_meeting_entries(incoming.sources, incoming.entries);
                 if added != 0 {
                     cache.updated_at = now.clone();
                     cache.validate_generated()?;
@@ -157,7 +187,8 @@ impl Storage {
         edit: impl FnOnce(&mut KnowledgeCache),
     ) -> Result<KnowledgeCache, String> {
         let connection = self.connection()?;
-        let mut cache = read_latest_knowledge(&connection)?.ok_or("暂无知识缓存。")?;
+        let mut cache =
+            read_latest_knowledge(&connection)?.ok_or("暂无知识缓存。")?;
         edit(&mut cache);
         upsert_knowledge_library(&connection, &cache)?;
         Ok(cache)
@@ -174,12 +205,15 @@ impl Storage {
 }
 
 fn decode_knowledge(data: &str) -> Result<KnowledgeCache, String> {
-    let mut cache: KnowledgeCache = serde_json::from_str(data).map_err(|_| STORAGE_ERROR)?;
+    let mut cache: KnowledgeCache =
+        serde_json::from_str(data).map_err(|_| STORAGE_ERROR)?;
     cache.retain_spoken_terms();
     Ok(cache)
 }
 
-fn read_latest_knowledge(connection: &Connection) -> Result<Option<KnowledgeCache>, String> {
+fn read_latest_knowledge(
+    connection: &Connection,
+) -> Result<Option<KnowledgeCache>, String> {
     let data: Option<String> = connection
         .query_row(
             "SELECT data FROM knowledge_libraries
@@ -193,7 +227,9 @@ fn read_latest_knowledge(connection: &Connection) -> Result<Option<KnowledgeCach
     data.map(|data| decode_knowledge(&data)).transpose()
 }
 
-fn read_knowledge_libraries(connection: &Connection) -> Result<Vec<KnowledgeLibrary>, String> {
+fn read_knowledge_libraries(
+    connection: &Connection,
+) -> Result<Vec<KnowledgeLibrary>, String> {
     let mut query = connection
         .prepare(
             "SELECT id, data FROM knowledge_libraries

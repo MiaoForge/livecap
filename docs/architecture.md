@@ -1,6 +1,9 @@
 # Architecture
 
-Livecap is a desktop application built with React + TypeScript in the WebView and Rust (Tauri v2) in the native backend. The frontend communicates with Rust through typed commands in [src/api/client.ts](../src/api/client.ts) and receives real-time updates through Tauri events.
+Livecap is a desktop application built with React + TypeScript in the WebView
+and Rust (Tauri v2) in the native backend. The frontend communicates with Rust
+through typed commands in [src/api/client.ts](../src/api/client.ts) and receives
+real-time updates through Tauri events.
 
 ```mermaid
 flowchart LR
@@ -47,7 +50,9 @@ flowchart LR
 | [src/components/](../src/components/Dialog.tsx)          | Shared UI primitives (`Dialog`, `Switch`, `Notifications`, `NotesDocument`, `MeetingDiagram`, `UsageChart`)           |
 | [src/features/](../src/features/workspace/Workspace.tsx) | Feature views (`workspace`, `captions`, `records`, `usage`, `knowledge`, `settings`)                                  |
 
-The main window (`Workspace`) owns the session lifecycle and broadcasts caption snapshots to the independent overlay window (`CaptionWindow`, loaded via `?window=captions`).
+The main window (`Workspace`) owns the session lifecycle and broadcasts caption
+snapshots to the independent overlay window (`CaptionWindow`, loaded via
+`?window=captions`).
 
 ## Native backend modules (`src-tauri/src/`)
 
@@ -72,26 +77,68 @@ The main window (`Workspace`) owns the session lifecycle and broadcasts caption 
 ## IPC & Event Contract
 
 - **Commands** (invoked via `api(command, args)`):
-  - **Settings & credentials**: `load_settings`, `save_settings`, `has_api_key`, `save_api_key`, `delete_api_key`, `app_update_info`, `caption_window_uses_compositor`
-  - **Live sessions**: `start_session`, `stop_session`, `set_meeting_paused`, `dismiss_learned_term`
-  - **Knowledge libraries**: `load_knowledge`, `list_knowledge_libraries`, `generate_knowledge`, `cancel_knowledge`, `set_knowledge_enabled`, `remove_knowledge_entry`, `clear_knowledge`, `open_knowledge_source`
-  - **Records & usage**: `list_records`, `get_record`, `update_record`, `delete_record`, `read_record_audio`, `generate_record_notes`, `ask_record`, `list_usage`, `list_knowledge_usage`, `storage_info`, `open_storage_folder`
-- **Backend → Frontend events**: `session-status`, `transcript`, `audio-level`, `translation-warning`, `session-usage`, `session-terms`, `session-summary`, `records-updated`, `record-summary-status`, `usage-updated`, `knowledge-progress`, `knowledge-updated`, `knowledge-learning`
-- **Window-to-window events**: `livecap-caption-state`, `livecap-caption-ready`, `livecap-stop-request`
+  - **Settings & credentials**: `load_settings`, `save_settings`, `has_api_key`,
+    `save_api_key`, `delete_api_key`, `app_update_info`,
+    `caption_window_uses_compositor`
+  - **Live sessions**: `start_session`, `stop_session`, `set_meeting_paused`,
+    `dismiss_learned_term`
+  - **Knowledge libraries**: `load_knowledge`, `list_knowledge_libraries`,
+    `generate_knowledge`, `cancel_knowledge`, `set_knowledge_enabled`,
+    `remove_knowledge_entry`, `clear_knowledge`, `open_knowledge_source`
+  - **Records & usage**: `list_records`, `get_record`, `update_record`,
+    `delete_record`, `read_record_audio`, `generate_record_notes`, `ask_record`,
+    `list_usage`, `list_knowledge_usage`, `storage_info`, `open_storage_folder`
+- **Backend → Frontend events**: `session-status`, `transcript`, `audio-level`,
+  `translation-warning`, `session-usage`, `session-terms`, `session-summary`,
+  `records-updated`, `record-summary-status`, `usage-updated`,
+  `knowledge-progress`, `knowledge-updated`, `knowledge-learning`
+- **Window-to-window events**: `livecap-caption-state`, `livecap-caption-ready`,
+  `livecap-stop-request`
 
 ## Audio capture, mixing & pause boundaries
 
-- **Windows** ([audio/windows.rs](../src-tauri/src/audio/windows.rs)): WASAPI loopback capture plus an optional WASAPI microphone client.
-- **macOS** ([audio/macos.rs](../src-tauri/src/audio/macos.rs) + [native/AudioCapture.swift](../src-tauri/native/AudioCapture.swift)): ScreenCaptureKit bridge (audio only, no screen frames) plus optional `AVCaptureSession` microphone capture. The caption window uses Tauri's `macos-private-api` for native transparency.
-- **Linux** ([audio/linux.rs](../src-tauri/src/audio/linux.rs)): PulseAudio (or PipeWire's PulseAudio service) recording streams on the default playback monitor and optional default input. Streams are closed during pause and reopened on resume to discard native buffering.
+- **Windows** ([audio/windows.rs](../src-tauri/src/audio/windows.rs)): WASAPI
+  loopback capture plus an optional WASAPI microphone client.
+- **macOS** ([audio/macos.rs](../src-tauri/src/audio/macos.rs) +
+  [native/AudioCapture.swift](../src-tauri/native/AudioCapture.swift)):
+  ScreenCaptureKit bridge (audio only, no screen frames) plus optional
+  `AVCaptureSession` microphone capture. The caption window uses Tauri's
+  `macos-private-api` for native transparency.
+- **Linux** ([audio/linux.rs](../src-tauri/src/audio/linux.rs)): PulseAudio (or
+  PipeWire's PulseAudio service) recording streams on the default playback
+  monitor and optional default input. Streams are closed during pause and
+  reopened on resume to discard native buffering.
 
-When microphone capture is enabled in Meeting mode, system playback and microphone audio enter a shared Rust PCM16 mixer ([audio_mixer.rs](../src-tauri/src/audio_mixer.rs)) running on a 20 ms clock. Source queues are bounded to 250 ms to prevent clock drift, and summation clamps PCM16 peaks.
+When microphone capture is enabled in Meeting mode, system playback and
+microphone audio enter a shared Rust PCM16 mixer
+([audio_mixer.rs](../src-tauri/src/audio_mixer.rs)) running on a 20 ms clock.
+Source queues are bounded to 250 ms to prevent clock drift, and summation clamps
+PCM16 peaks.
 
-Pause/resume increments the `AudioFeed` generation counter ([audio_feed.rs](../src-tauri/src/audio_feed.rs)). Both the recorder and provider share the same ordered packet feed so pause duration is excluded from both WAV recordings and transcript timestamps. Disk writes happen outside the feed mutex. OpenAI commits the active turn and clears pre-roll on pause; Soniox sends manual finalization and filters its control token. Both keep the connection alive with periodic keepalive frames while paused.
+Pause/resume increments the `AudioFeed` generation counter
+([audio_feed.rs](../src-tauri/src/audio_feed.rs)). Both the recorder and
+provider share the same ordered packet feed so pause duration is excluded from
+both WAV recordings and transcript timestamps. Disk writes happen outside the
+feed mutex. OpenAI commits the active turn and clears pre-roll on pause; Soniox
+sends manual finalization and filters its control token. Both keep the
+connection alive with periodic keepalive frames while paused.
 
 ## Storage, knowledge & credentials
 
-- **SQLite (`livecap.sqlite3`)**: Opened in WAL mode with a 5 s `busy_timeout`, `secure_delete = ON`, secondary indexes on timestamp columns, and one-time `PRAGMA user_version` migrations. `knowledge_libraries` is the single source of truth for domain libraries (existing single-cache `knowledge_cache` rows are migrated once at schema v1). Meeting audio WAV files live in the sibling `recordings/` directory.
-- **Knowledge snapshots**: Sessions capture a combined snapshot of enabled libraries at startup so background preparation does not disrupt an active session. Entries are interleaved across libraries before bounded ASR keyword selection.
-- **Credentials**: Managed by [credentials.rs](../src-tauri/src/credentials.rs) via Windows Credential Manager, macOS Keychain, or Linux Secret Service. Reads are serialized and cached per process in `Zeroizing<String>`; the frontend can check presence, save, or delete keys, but never read raw secrets.
-- **TLS**: [tls.rs](../src-tauri/src/tls.rs) installs rustls's `aws-lc-rs` crypto provider once at startup before any HTTP, WebSocket, or updater client is created.
+- **SQLite (`livecap.sqlite3`)**: Opened in WAL mode with a 5 s `busy_timeout`,
+  `secure_delete = ON`, secondary indexes on timestamp columns, and one-time
+  `PRAGMA user_version` migrations. `knowledge_libraries` is the single source
+  of truth for domain libraries (existing single-cache `knowledge_cache` rows
+  are migrated once at schema v1). Meeting audio WAV files live in the sibling
+  `recordings/` directory.
+- **Knowledge snapshots**: Sessions capture a combined snapshot of enabled
+  libraries at startup so background preparation does not disrupt an active
+  session. Entries are interleaved across libraries before bounded ASR keyword
+  selection.
+- **Credentials**: Managed by [credentials.rs](../src-tauri/src/credentials.rs)
+  via Windows Credential Manager, macOS Keychain, or Linux Secret Service. Reads
+  are serialized and cached per process in `Zeroizing<String>`; the frontend can
+  check presence, save, or delete keys, but never read raw secrets.
+- **TLS**: [tls.rs](../src-tauri/src/tls.rs) installs rustls's `aws-lc-rs`
+  crypto provider once at startup before any HTTP, WebSocket, or updater client
+  is created.

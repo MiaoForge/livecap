@@ -7,8 +7,8 @@ use crate::{
     live_summary::LiveSummary,
     luna, openai, openai_responses,
     records::{
-        AudioArtifact, NewRecord, RecordInsights, Recorder, RecordingsDirectory, SessionMode,
-        WavWriter,
+        AudioArtifact, NewRecord, RecordInsights, Recorder,
+        RecordingsDirectory, SessionMode, WavWriter,
     },
     soniox,
     storage::{Settings, Storage},
@@ -55,7 +55,10 @@ struct Active {
 
 impl Active {
     fn set_paused(&self, paused: bool) -> Result<(), &'static str> {
-        if self.mode != SessionMode::Meeting || !self.listening || self.stop.is_none() {
+        if self.mode != SessionMode::Meeting
+            || !self.listening
+            || self.stop.is_none()
+        {
             return Err("只能暂停或继续正在录制的会议。");
         }
         self.audio
@@ -107,10 +110,14 @@ fn status(app: &AppHandle, state: &'static str, message: Option<String>) {
 
 pub fn authorization(key: &str) -> Result<HeaderValue, String> {
     const INVALID: &str = "API Key 格式无效。";
-    if key.is_empty() || key.len() > 1024 || key.bytes().any(|b| !b.is_ascii_graphic()) {
+    if key.is_empty()
+        || key.len() > 1024
+        || key.bytes().any(|b| !b.is_ascii_graphic())
+    {
         return Err(INVALID.into());
     }
-    let mut value = HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| INVALID)?;
+    let mut value =
+        HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| INVALID)?;
     value.set_sensitive(true);
     Ok(value)
 }
@@ -147,7 +154,9 @@ async fn learn_from_meeting(
         .wait(async {
             timeout(
                 std::time::Duration::from_secs(300),
-                knowledge_generate::learn_meeting_terms(auth, transcript, known),
+                knowledge_generate::learn_meeting_terms(
+                    auth, transcript, known,
+                ),
             )
             .await
             .map_err(|_| "会后术语补充超时，已发出的请求可能计费。")?
@@ -205,9 +214,13 @@ impl Sessions {
             knowledge.as_ref(),
             meeting_topic.unwrap_or_default(),
         );
-        let terms = Arc::new(SessionTerms::new(session_id, &asr_terms, move |snapshot| {
-            let _ = terms_app.emit("session-terms", snapshot);
-        }));
+        let terms = Arc::new(SessionTerms::new(
+            session_id,
+            &asr_terms,
+            move |snapshot| {
+                let _ = terms_app.emit("session-terms", snapshot);
+            },
+        ));
         slot.terms = Some(terms.clone());
         terms.publish_initial();
         status(&app, "connecting", None);
@@ -230,16 +243,18 @@ impl Sessions {
             let mut archive = Archive {
                 directory: (mode == SessionMode::Meeting)
                     .then(|| app.state::<RecordingsDirectory>().0.clone()),
-                recorder: (mode == SessionMode::Meeting).then(|| Arc::new(Recorder::default())),
+                recorder: (mode == SessionMode::Meeting)
+                    .then(|| Arc::new(Recorder::default())),
                 meter: Meter::new(app.clone(), provider, &terms.session_id),
                 audio: None,
                 summary: None,
             };
             let summary_task = if live_summary_enabled {
                 let summary_app = app.clone();
-                let summary = LiveSummary::new(&terms.session_id, move |view| {
-                    let _ = summary_app.emit("session-summary", view);
-                });
+                let summary =
+                    LiveSummary::new(&terms.session_id, move |view| {
+                        let _ = summary_app.emit("session-summary", view);
+                    });
                 archive.summary = Some(summary.clone());
                 openai_auth
                     .map(|analysis_auth| {
@@ -309,7 +324,8 @@ impl Sessions {
             let sessions = app.state::<Sessions>();
             let mut close_main = false;
             if let Ok(mut slot) = sessions.0.lock() {
-                close_main = slot.active.take().is_some_and(|active| active.close_main);
+                close_main =
+                    slot.active.take().is_some_and(|active| active.close_main);
                 match result {
                     Ok(()) => status(&app, "idle", None),
                     Err(message) => status(&app, "error", Some(message)),
@@ -351,7 +367,11 @@ impl Sessions {
         Ok(())
     }
 
-    pub fn set_paused(&self, app: &AppHandle, paused: bool) -> Result<(), String> {
+    pub fn set_paused(
+        &self,
+        app: &AppHandle,
+        paused: bool,
+    ) -> Result<(), String> {
         let slot = self.0.lock().map_err(|_| "无法读取转写状态。")?;
         let active = slot.active.as_ref().ok_or("当前没有会议。")?;
         active.set_paused(paused)?;
@@ -382,7 +402,11 @@ impl Sessions {
         true
     }
 
-    pub fn dismiss_term(&self, session_id: &str, term: &str) -> Result<(), String> {
+    pub fn dismiss_term(
+        &self,
+        session_id: &str,
+        term: &str,
+    ) -> Result<(), String> {
         let slot = self.0.lock().map_err(|_| "无法读取转写状态。")?;
         let terms = slot
             .terms
@@ -416,16 +440,18 @@ fn finalize_archive(
                     .iter()
                     .flat_map(|frame| &frame.tokens)
                     .filter(|token| token.is_final_original())
-                    .flat_map(|token| token.text.chars().chain(std::iter::once(' ')))
+                    .flat_map(|token| {
+                        token.text.chars().chain(std::iter::once(' '))
+                    })
                     .take(28_000)
                     .collect();
                 (!text.trim().is_empty()).then_some(text)
             })
             .flatten();
-        let has_text = events
-            .iter()
-            .flat_map(|event| &event.tokens)
-            .any(|token| token.is_final_original() && !token.text.trim().is_empty());
+        let has_text =
+            events.iter().flat_map(|event| &event.tokens).any(|token| {
+                token.is_final_original() && !token.text.trim().is_empty()
+            });
         let record = NewRecord {
             provider,
             target_language,
@@ -437,10 +463,18 @@ fn finalize_archive(
         };
         match app.state::<Storage>().save_record(record) {
             Ok(id) => {
-                if let Some(content) = archive.summary.as_ref().and_then(LiveSummary::content) {
+                if let Some(content) =
+                    archive.summary.as_ref().and_then(LiveSummary::content)
+                {
                     let cutoff = content
                         .covered_through_ms
-                        .map(|ms| format!("（整理至 {:02}:{:02}）", ms / 60_000, ms / 1000 % 60))
+                        .map(|ms| {
+                            format!(
+                                "（整理至 {:02}:{:02}）",
+                                ms / 60_000,
+                                ms / 1000 % 60
+                            )
+                        })
                         .unwrap_or_default();
                     let warning = if content.truncated {
                         "部分发言未纳入这版摘要。"
@@ -456,16 +490,19 @@ fn finalize_archive(
                         timeline: content.timeline,
                         diagram: content.diagram,
                     };
-                    if let Err(error) = app.state::<Storage>().save_live_record_summary(
-                        id,
-                        &summary,
-                        &content.source_times,
-                        target_language,
-                    ) {
+                    if let Err(error) =
+                        app.state::<Storage>().save_live_record_summary(
+                            id,
+                            &summary,
+                            &content.source_times,
+                            target_language,
+                        )
+                    {
                         *result = Err(error);
                     }
                 }
-                let _ = app.emit("records-updated", serde_json::json!({ "id": id }));
+                let _ = app
+                    .emit("records-updated", serde_json::json!({ "id": id }));
                 let _ = app.emit("usage-updated", ());
                 let summarize_id = (can_summarize && has_text).then_some(id);
                 return (summarize_id, transcript);
@@ -637,7 +674,8 @@ async fn run(
                 }
             }
             Connection::Openai(socket, translator) => {
-                let mut segments = crate::transcript_segments::SentenceSegments::default();
+                let mut segments =
+                    crate::transcript_segments::SentenceSegments::default();
                 let publish = |event: StreamEvent| {
                     archive.meter.record(&event);
                     archive.observe(&event);
@@ -683,7 +721,8 @@ async fn run(
         }
         Connection::Soniox(socket) => drop(socket),
     }
-    let (artifact, capture_result) = capture.await.map_err(|_| "系统音频采集意外停止。")??;
+    let (artifact, capture_result) =
+        capture.await.map_err(|_| "系统音频采集意外停止。")??;
     archive.audio = artifact;
     capture_result?;
     result
@@ -710,7 +749,9 @@ fn emit(app: &AppHandle, event: &StreamEvent) {
 fn mark_listening(app: &AppHandle) -> Result<(), String> {
     let sessions = app.state::<Sessions>();
     let mut slot = sessions.0.lock().map_err(|_| "无法读取转写状态。")?;
-    if let Some(active) = slot.active.as_mut().filter(|active| active.stop.is_some()) {
+    if let Some(active) =
+        slot.active.as_mut().filter(|active| active.stop.is_some())
+    {
         active.listening = true;
         status(app, "listening", None);
     }

@@ -3,7 +3,10 @@ use crate::{
     language::Language,
     openai_responses::{self, HttpErrors, LUNA_MODEL},
     terms::SessionTerms,
-    transcript::{Provider, StreamEvent, TranscriptEvent, TranscriptToken, TranslationStatus},
+    transcript::{
+        Provider, StreamEvent, TranscriptEvent, TranscriptToken,
+        TranslationStatus,
+    },
     usage::Tokens,
 };
 use reqwest::{Client, header::HeaderValue};
@@ -123,7 +126,17 @@ fn phrase_boundary(text: &str) -> bool {
         c.is_whitespace()
             || matches!(
                 c,
-                '.' | ',' | ';' | ':' | '!' | '?' | '。' | '，' | '；' | '：' | '！' | '？'
+                '.' | ','
+                    | ';'
+                    | ':'
+                    | '!'
+                    | '?'
+                    | '。'
+                    | '，'
+                    | '；'
+                    | '：'
+                    | '！'
+                    | '？'
             )
     })
 }
@@ -169,13 +182,17 @@ impl Queue {
             }
             let at_boundary = phrase_boundary(&draft.text);
             let mut ready_at = *queued_at;
-            if let Some((sent, previous)) = self.last_draft.get(&draft.segment_id) {
+            if let Some((sent, previous)) =
+                self.last_draft.get(&draft.segment_id)
+            {
                 let common = previous
                     .iter()
                     .zip(&text)
                     .take_while(|(a, b)| a == b)
                     .count();
-                if text.len().max(previous.len()) - common < if at_boundary { 3 } else { 4 } {
+                if text.len().max(previous.len()) - common
+                    < if at_boundary { 3 } else { 4 }
+                {
                     continue;
                 }
                 ready_at = (*sent + DRAFT_INTERVAL).max(*queued_at);
@@ -184,10 +201,13 @@ impl Queue {
                 ready_at += PHRASE_GRACE;
             }
             if now < ready_at {
-                earliest = Some(earliest.map_or(ready_at, |old: Instant| old.min(ready_at)));
+                earliest = Some(
+                    earliest.map_or(ready_at, |old: Instant| old.min(ready_at)),
+                );
                 continue;
             }
-            let (job, _) = self.drafts.remove(index).expect("draft index from queue");
+            let (job, _) =
+                self.drafts.remove(index).expect("draft index from queue");
             if self.last_draft.len() >= MAX_DRAFTS
                 && !self.last_draft.contains_key(&job.segment_id)
                 && let Some(key) = self
@@ -267,7 +287,8 @@ impl Worker {
                     hints.find(&job.segment_id),
                     target_language,
                 );
-                let response = translate(&client, &endpoint, &auth, input).await;
+                let response =
+                    translate(&client, &endpoint, &auth, input).await;
                 let (usage, text) = match response {
                     Ok((response, http_error)) => {
                         let usage = Tokens::from_response(&response);
@@ -285,7 +306,9 @@ impl Worker {
                     if context.len() == 3 {
                         context.pop_front();
                     }
-                    context.push_back(job.text.chars().take(300).collect::<String>());
+                    context.push_back(
+                        job.text.chars().take(300).collect::<String>(),
+                    );
                 }
                 match text {
                     Ok(text) => {
@@ -320,7 +343,8 @@ impl Worker {
             if token.translation_status != TranslationStatus::Original {
                 continue;
             }
-            let (Some(segment_id), Some(revision)) = (&token.source_segment_id, token.revision)
+            let (Some(segment_id), Some(revision)) =
+                (&token.source_segment_id, token.revision)
             else {
                 continue;
             };
@@ -447,7 +471,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn semantic_segments_reach_translation_with_complete_source_and_matching_ids() {
+    async fn semantic_segments_reach_translation_with_complete_source_and_matching_ids()
+     {
         use crate::transcript_segments::SentenceSegments;
         use tokio::{
             io::{AsyncReadExt, AsyncWriteExt},
@@ -465,11 +490,16 @@ mod tests {
                     let n = socket.read(&mut packet).await.unwrap();
                     assert!(n > 0);
                     bytes.extend_from_slice(&packet[..n]);
-                    if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let headers = String::from_utf8_lossy(&bytes[..end]).to_lowercase();
+                    if let Some(end) =
+                        bytes.windows(4).position(|w| w == b"\r\n\r\n")
+                    {
+                        let headers = String::from_utf8_lossy(&bytes[..end])
+                            .to_lowercase();
                         let length: usize = headers
                             .lines()
-                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .find_map(|line| {
+                                line.strip_prefix("content-length: ")
+                            })
                             .unwrap()
                             .parse()
                             .unwrap();
@@ -481,10 +511,13 @@ mod tests {
                     assert!(n > 0);
                     bytes.extend_from_slice(&packet[..n]);
                 }
-                let request: Value =
-                    serde_json::from_slice(&bytes[header_end..header_end + length]).unwrap();
+                let request: Value = serde_json::from_slice(
+                    &bytes[header_end..header_end + length],
+                )
+                .unwrap();
                 let input: Value =
-                    serde_json::from_str(request["input"].as_str().unwrap()).unwrap();
+                    serde_json::from_str(request["input"].as_str().unwrap())
+                        .unwrap();
                 assert_eq!(input["is_final"], true);
                 sources.push(input["source"].as_str().unwrap().to_owned());
                 let body = json!({"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"完整译文"}]}]}).to_string();
@@ -519,7 +552,9 @@ mod tests {
             }]})).unwrap());
             for event in segments.push(event) {
                 if let StreamEvent::Transcript(source) = &event {
-                    originals.extend(source.tokens.iter().filter(|t| t.is_final).cloned());
+                    originals.extend(
+                        source.tokens.iter().filter(|t| t.is_final).cloned(),
+                    );
                 }
                 worker.submit(&event).unwrap();
             }
@@ -549,11 +584,20 @@ mod tests {
     fn translation_detects_source_and_uses_selected_target() {
         let target_language = Language::Ja;
         let job = job("a", 2, "Bonjour.", true);
-        let input = translation_input(&job, &[], &[], &[], &VecDeque::new(), None, target_language);
+        let input = translation_input(
+            &job,
+            &[],
+            &[],
+            &[],
+            &VecDeque::new(),
+            None,
+            target_language,
+        );
         assert!(input.get("source_language").is_none());
         assert_eq!(input["target_language"], "ja");
         assert_eq!(input["target_language_name"], "Japanese");
-        let StreamEvent::Transcript(event) = job.event("こんにちは。".into(), target_language)
+        let StreamEvent::Transcript(event) =
+            job.event("こんにちは。".into(), target_language)
         else {
             panic!("expected transcript")
         };
@@ -589,7 +633,9 @@ mod tests {
         assert!(
             matches!(queue.next(now), Next::Wait(Some(deadline)) if deadline == now + DRAFT_INTERVAL)
         );
-        assert!(matches!(queue.next(now + DRAFT_INTERVAL), Next::Job(job) if job.revision == 5));
+        assert!(
+            matches!(queue.next(now + DRAFT_INTERVAL), Next::Job(job) if job.revision == 5)
+        );
     }
 
     #[test]
@@ -605,7 +651,9 @@ mod tests {
         queue
             .submit(job("a", 2, "Clang crashes.", true), now)
             .unwrap();
-        assert!(matches!(queue.next(now), Next::Job(job) if job.is_final && job.segment_id == "a"));
+        assert!(
+            matches!(queue.next(now), Next::Job(job) if job.is_final && job.segment_id == "a")
+        );
         assert!(
             matches!(queue.next(now), Next::Job(job) if !job.is_final && job.segment_id == "other")
         );

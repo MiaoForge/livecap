@@ -2,7 +2,9 @@ use super::{knowledge::upsert_knowledge_library as write_knowledge, *};
 use crate::{
     knowledge::{Generation, sample_cache},
     language::Language,
-    records::{NewRecord, RecordInsights, RecordPatch, RecordStatus, SessionMode},
+    records::{
+        NewRecord, RecordInsights, RecordPatch, RecordStatus, SessionMode,
+    },
     transcript::Provider,
     usage::{Snapshot, Tokens},
 };
@@ -14,7 +16,8 @@ fn decode_settings(data: &str) -> serde_json::Result<Settings> {
 
 #[test]
 fn microphone_is_meeting_only_and_opt_out_survives_reload() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let mut settings = Settings::default();
     assert!(settings.captures_microphone(SessionMode::Meeting));
     assert!(!settings.captures_microphone(SessionMode::Subtitle));
@@ -27,7 +30,8 @@ fn microphone_is_meeting_only_and_opt_out_survives_reload() {
 
 #[test]
 fn migrates_old_source_selection_without_changing_target_or_preferences() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let settings = decode_settings(
         r#"{"sourceLanguage":"fr","targetLanguage":"fr","fontSize":30,"alwaysOnTop":false}"#,
     )
@@ -43,8 +47,10 @@ fn migrates_old_source_selection_without_changing_target_or_preferences() {
 
 #[test]
 fn old_settings_receive_caption_defaults_and_validate_new_fields() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
-    let old = decode_settings(r#"{"fontSize":30,"alwaysOnTop":false}"#).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let old =
+        decode_settings(r#"{"fontSize":30,"alwaysOnTop":false}"#).unwrap();
     let initial = serde_json::to_value(old).unwrap();
     assert!(initial.get("sourceLanguage").is_none());
     assert_eq!(initial["targetLanguage"], "zh");
@@ -86,9 +92,11 @@ fn old_settings_receive_caption_defaults_and_validate_new_fields() {
 
 #[test]
 fn segment_edits_persist_with_corrected_text_and_preserve_raw_record() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let id = -storage.save_transcript("original transcript").unwrap();
-    let segment_edits = serde_json::json!({"s1":{"text":"edited","speaker":"Lin"}});
+    let segment_edits =
+        serde_json::json!({"s1":{"text":"edited","speaker":"Lin"}});
     let missing: RecordPatch = serde_json::from_value(serde_json::json!({
         "segmentEdits":segment_edits
     }))
@@ -110,8 +118,10 @@ fn segment_edits_persist_with_corrected_text_and_preserve_raw_record() {
 
 #[test]
 fn deleting_records_removes_audio_and_related_data_but_preserves_usage() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
-    let directory = std::env::temp_dir().join(format!("livecap-delete-{}", uuid::Uuid::new_v4()));
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let directory = std::env::temp_dir()
+        .join(format!("livecap-delete-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&directory).unwrap();
     let audio_name = format!("{}.wav", uuid::Uuid::new_v4());
     std::fs::write(directory.join(&audio_name), b"audio").unwrap();
@@ -151,7 +161,9 @@ fn deleting_records_removes_audio_and_related_data_but_preserves_usage() {
         ] {
             connection
                 .execute(
-                    &format!("INSERT INTO {table} (record_id,data) VALUES (?1,?2)"),
+                    &format!(
+                        "INSERT INTO {table} (record_id,data) VALUES (?1,?2)"
+                    ),
                     params![record_id, data],
                 )
                 .unwrap();
@@ -187,11 +199,8 @@ fn deleting_records_removes_audio_and_related_data_but_preserves_usage() {
     assert_eq!(storage.list_records().unwrap()[0].id, retained);
     let usage = storage.list_usage().unwrap();
     assert_eq!(usage.len(), 2);
-    assert!(
-        usage
-            .iter()
-            .all(|entry| entry.record_id.is_none() && matches!(entry.mode, SessionMode::Meeting))
-    );
+    assert!(usage.iter().all(|entry| entry.record_id.is_none()
+        && matches!(entry.mode, SessionMode::Meeting)));
     let connection = storage.connection().unwrap();
     for table in [
         "record_insights",
@@ -212,7 +221,8 @@ fn deleting_records_removes_audio_and_related_data_but_preserves_usage() {
 
 #[test]
 fn records_round_trip_with_legacy_compatibility_and_analysis_usage() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let legacy = -storage.save_transcript("old source").unwrap();
     let id = storage
         .save_record(NewRecord {
@@ -297,7 +307,8 @@ fn records_round_trip_with_legacy_compatibility_and_analysis_usage() {
 
 #[test]
 fn live_summary_archives_its_own_citation_times_without_charging_again() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let id = storage
         .save_record(NewRecord {
             target_language: Language::Zh,
@@ -305,11 +316,16 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
             created_at: storage.record_timestamp().unwrap(),
             audio: None,
             error: None,
-            usage: Some(Snapshot::for_record_analysis(1, Some(Provider::Openai))),
+            usage: Some(Snapshot::for_record_analysis(
+                1,
+                Some(Provider::Openai),
+            )),
             events: Vec::new(),
         })
         .unwrap();
-    let before = serde_json::to_value(storage.get_record(id).unwrap().summary.usage).unwrap();
+    let before =
+        serde_json::to_value(storage.get_record(id).unwrap().summary.usage)
+            .unwrap();
     let insights = RecordInsights {
         title: "In-progress summary".into(),
         notes: Some("Point [S1]".into()),
@@ -368,7 +384,8 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
 
 #[test]
 fn generated_summary_persists_timeline_without_overwriting_a_new_title() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let id = storage
         .save_record(NewRecord {
             provider: Provider::Openai,
@@ -419,8 +436,10 @@ fn generated_summary_persists_timeline_without_overwriting_a_new_title() {
 }
 
 #[test]
-fn existing_note_citations_resolve_from_confirmed_originals_and_survive_transcript_edits() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+fn existing_note_citations_resolve_from_confirmed_originals_and_survive_transcript_edits()
+ {
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let events = serde_json::from_value(serde_json::json!([
             {"session_id":"test","finished":false,"tokens":[{"text":"draft","is_final":false,"start_ms":10,"translation_status":"original"}]},
             {"session_id":"test","finished":false,"tokens":[{"text":"translated","is_final":true,
@@ -465,7 +484,8 @@ fn existing_note_citations_resolve_from_confirmed_originals_and_survive_transcri
 
 #[test]
 fn subtitle_usage_creates_no_archive_record() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let date = storage.record_timestamp().unwrap();
     storage
         .save_subtitle_usage(
@@ -482,8 +502,10 @@ fn subtitle_usage_creates_no_archive_record() {
 }
 
 #[test]
-fn existing_knowledge_is_filtered_on_read_without_changing_stored_data_or_usage() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+fn existing_knowledge_is_filtered_on_read_without_changing_stored_data_or_usage()
+ {
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let mut cache = sample_cache(&["__attribute__", "--help", "AST"]);
     cache.entries[2].aliases = vec!["--ast-dump".into(), "syntax tree".into()];
     cache.usage.input_tokens = 123;
@@ -512,8 +534,10 @@ fn existing_knowledge_is_filtered_on_read_without_changing_stored_data_or_usage(
 }
 
 #[test]
-fn code_only_replacement_preserves_previous_knowledge_and_meeting_usage_is_recorded() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+fn code_only_replacement_preserves_previous_knowledge_and_meeting_usage_is_recorded()
+ {
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     storage.replace_knowledge(sample_cache(&["AST"])).unwrap();
     assert!(
         storage
@@ -534,7 +558,8 @@ fn code_only_replacement_preserves_previous_knowledge_and_meeting_usage_is_recor
 
 #[test]
 fn preparing_new_knowledge_keeps_the_active_sessions_vocabulary_snapshot() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     storage.replace_knowledge(sample_cache(&["AST"])).unwrap();
     let active_snapshot = storage.load_knowledge().unwrap().unwrap();
     storage.replace_knowledge(sample_cache(&["Sema"])).unwrap();
@@ -555,12 +580,14 @@ fn preparing_new_knowledge_keeps_the_active_sessions_vocabulary_snapshot() {
 
 #[test]
 fn invalid_or_cancelled_replacement_preserves_current_cache() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     assert!(storage.load_knowledge().unwrap().is_none());
     let old = storage.replace_knowledge(sample_cache(&["AST"])).unwrap();
     assert!(old.updated_at.ends_with('Z'));
     let mut invalid = sample_cache(&["Sema"]);
-    invalid.entries[0].source_urls = vec!["https://unverified.example.com/".into()];
+    invalid.entries[0].source_urls =
+        vec!["https://unverified.example.com/".into()];
     assert!(storage.replace_knowledge(invalid).is_err());
     let generation = Generation::default();
     let ticket = generation.begin().unwrap();
@@ -611,12 +638,17 @@ fn knowledge_usage_backfills_once_and_survives_cache_replacement_and_clear() {
 
 #[test]
 fn meeting_terms_append_once_and_survive_refresh_of_the_same_domain() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     storage.replace_knowledge(sample_cache(&["AST"])).unwrap();
     for expected in [1, 0] {
         let mut learned = sample_cache(&["PGO"]);
-        learned.entries[0].coverage_area = crate::knowledge_generate::MEETING_AREA.into();
-        assert_eq!(storage.append_meeting_knowledge(learned).unwrap(), expected);
+        learned.entries[0].coverage_area =
+            crate::knowledge_generate::MEETING_AREA.into();
+        assert_eq!(
+            storage.append_meeting_knowledge(learned).unwrap(),
+            expected
+        );
     }
     let cache = storage.replace_knowledge(sample_cache(&["Sema"])).unwrap();
     assert_eq!(
@@ -632,7 +664,8 @@ fn meeting_terms_append_once_and_survive_refresh_of_the_same_domain() {
 
 #[test]
 fn disabling_and_removing_cache_entries_keeps_manual_terms() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     storage
         .save_settings(Settings {
             terms: vec!["AST".into()],
@@ -655,7 +688,8 @@ fn disabling_and_removing_cache_entries_keeps_manual_terms() {
 
 #[test]
 fn domains_persist_independently_and_enabled_libraries_are_combined() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     storage
         .replace_knowledge(sample_cache(&["AST", "LLVM"]))
         .unwrap();
@@ -737,7 +771,8 @@ fn old_settings_default_to_openai_and_keep_preferences() {
 
 #[test]
 fn settings_and_explicit_transcript_storage() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     assert_eq!(storage.load_settings().unwrap().font_size, 24);
     assert!(storage.list_transcripts().unwrap().is_empty());
 
@@ -759,7 +794,8 @@ fn settings_and_explicit_transcript_storage() {
 
 #[test]
 fn settings_validation_rejects_out_of_range_values() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let bad_opacity = Settings {
         caption_opacity: 0.4,
         ..Settings::default()
@@ -788,7 +824,8 @@ fn settings_validation_rejects_out_of_range_values() {
 
 #[test]
 fn toggling_one_knowledge_library_does_not_overwrite_latest_library() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
     let mut first = sample_cache(&["LLVM"]);
     first.domain = "编译器".into();
     first.focus = "LLVM".into();

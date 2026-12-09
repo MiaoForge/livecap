@@ -66,7 +66,9 @@ pub fn run() {
             ("main", WindowEvent::Destroyed) => {
                 window.state::<Generation>().cancel();
                 window.state::<Sessions>().stop(window.app_handle());
-                if let Some(captions) = window.app_handle().get_webview_window("captions") {
+                if let Some(captions) =
+                    window.app_handle().get_webview_window("captions")
+                {
                     let _ = captions.destroy();
                 }
             }
