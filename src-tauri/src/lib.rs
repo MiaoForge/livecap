@@ -33,7 +33,6 @@ use tauri::{Manager, WindowEvent};
 pub fn run() {
     tls::initialize();
     tauri::Builder::default()
-        .manage(Credentials::default())
         .manage(Sessions::default())
         .manage(Generation::default())
         .setup(|app| {
@@ -45,6 +44,9 @@ pub fn run() {
             let directory = app.path().app_local_data_dir()?;
             let recordings = directory.join("recordings");
             std::fs::create_dir_all(&recordings)?;
+            app.manage(Credentials::with_fallback(
+                directory.join("credentials.json"),
+            ));
             app.manage(RecordingsDirectory(recordings));
             app.manage(Storage::open(&directory.join("livecap.sqlite3"))?);
             Ok(())
