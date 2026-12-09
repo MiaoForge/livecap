@@ -28,7 +28,7 @@
 ## Architecture and Code Quality
 
 - Keep the architecture clear: each module has one responsibility, dependencies have an explicit direction, and modules interact through public interfaces.
-- Keep transcript and language logic independent of browser and Windows host APIs. Keep audio capture, credentials, and persistence in the native layer.
+- Keep transcript and language logic independent of browser and native OS host APIs. Keep audio capture, credentials, and persistence in the native layer.
 - Keep coupling low. Avoid circular dependencies, access to another layer's internals, and shared mutable global state connecting modules.
 - Prefer simple, direct, readable implementations. Introduce abstractions to remove actual duplication or isolate a clear boundary, not to anticipate hypothetical needs.
 - Remove redundant code, dead branches, temporary debugging logic, and duplicate implementations. Compatibility code must have a clear purpose and supported scope.

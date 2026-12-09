@@ -6,7 +6,7 @@ Build and launch Livecap using the [quick start](../README.md#quick-start). Comp
 
 1. Choose **Subtitle** for live captions or **Meeting** for a replayable record.
 2. Choose **Translate to** under **Settings → Language & Translation**. Input speech is detected automatically, including language changes within a session; available languages and recognition quality depend on the provider.
-3. Start the session and review the audio transmission notice. Livecap sends system playback audio to the selected provider. Meetings enable **Record microphone** by default; turn it off on the meeting card to capture only system audio. Subtitle mode never opens the microphone. Restart the session after changing playback or input devices.
+3. Start the session and review the audio transmission notice. Livecap sends system playback audio to the selected provider. Meetings enable **Meeting microphone** (`会议麦克风`) by default; turn it off under **Settings → General** before starting to capture only system audio. Subtitle mode never opens the microphone. Restart the session after changing playback or input devices.
 4. In Meeting mode, use **Pause meeting** / **Continue meeting** in the app or caption window. Pausing discards new audio before recording and upload; already submitted audio can still return final text. Continuing appends to the same meeting record, with pause time excluded from both recording and transcript positions. You can also stop a paused meeting.
 5. Stop the session from the app or the caption window. Closing the caption window hides it.
 
@@ -41,6 +41,8 @@ Errors, warnings, and operation notices appear in the bottom-right notification 
 Livecap stores settings, terminology, meeting records, and usage in `%LOCALAPPDATA%\com.chenmiaoi.livecap\livecap.sqlite3`. Meeting audio is stored in the adjacent `recordings` directory.
 
 On macOS, local data is stored in `~/Library/Application Support/com.chenmiaoi.livecap/`, with the same database and recordings layout. See [macOS setup](macos.md) for capture permission instructions.
+
+On Linux, local data is stored in `$XDG_DATA_HOME/com.chenmiaoi.livecap/` (defaulting to `~/.local/share/com.chenmiaoi.livecap/`), with the same database and recordings layout.
 
 OpenAI audio is submitted in bounded batches, but those batches are not treated as paragraph boundaries. Completed sentences are finalized separately; unfinished text carries into the next batch so its final translation can include the continuation. Live draft translations can still change. Long gaps, speaker changes, session end, or a safety limit (1,600 characters or 60 seconds) finalize an unfinished passage. Sentence timestamps within an audio batch are estimates. Existing records keep their saved segmentation and translations.
 

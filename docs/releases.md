@@ -24,8 +24,12 @@ Clients must be able to download the manifest and installer without authenticati
 
 After the Windows release is published, the macOS job checks the project and builds an Apple Silicon `.app` and `.dmg`. It uploads a signed updater archive and adds `darwin-aarch64` to the same versioned manifest and update feed. If the macOS job fails, rerun it to finish publication; the Windows release remains available.
 
-macOS packages use an **ad-hoc signature** (`bundle.macOS.signingIdentity: "-"`), following Threadline's packaging approach. No Apple Developer ID certificate or notarization credentials are required. Tauri seals the complete application bundle before creating the DMG and updater archive. Before uploading assets, the workflow verifies the standalone `.app`, the application inside the mounted DMG, and the extracted updater application with `codesign --verify --deep --strict`. A broken or incomplete signature fails publication.
+macOS packages use an **ad-hoc signature** (`bundle.macOS.signingIdentity: "-"`). No Apple Developer ID certificate or notarization credentials are required. Tauri seals the complete application bundle before creating the DMG and updater archive. Before uploading assets, the workflow verifies the standalone `.app`, the application inside the mounted DMG, and the extracted updater application with `codesign --verify --deep --strict`. A broken or incomplete signature fails publication.
 
 Ad-hoc signing checks bundle integrity without verifying the publisher. These builds are not notarized and can require approval in macOS Privacy & Security on first launch. See [installation and security notices](macos.md#install-a-release).
 
 The `TAURI_SIGNING_PRIVATE_KEY`, password, and public key are still required for updater archives. This is Livecap's own update authentication key, separate from Apple code signing. See [Tauri ad-hoc signing](https://v2.tauri.app/distribute/sign/macos/#ad-hoc-signing).
+
+## Linux builds
+
+Linux is currently built from source rather than published as a prebuilt release artifact in `.github/workflows/release.yml`. See [Linux development setup](development.md#linux).

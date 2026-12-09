@@ -1,34 +1,97 @@
 # Architecture
 
-Livecap uses React and TypeScript for the interface and Rust for its Windows, macOS, and Linux desktop services. The frontend invokes native commands through [clientApi.ts](../src/clientApi.ts) and receives session events from Tauri.
+Livecap is a desktop application built with React + TypeScript in the WebView and Rust (Tauri v2) in the native backend. The frontend communicates with Rust through typed commands in [src/api/client.ts](../src/api/client.ts) and receives real-time updates through Tauri events.
 
-| Area                                                                          | Responsibility                                                                                                   |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| [Audio](../src-tauri/src/audio.rs)                                            | Captures system audio and optional meeting microphone audio in the native layer                                  |
-| [Session](../src-tauri/src/session.rs)                                        | Coordinates capture, provider connections, translation, and session shutdown                                     |
-| [OpenAI](../src-tauri/src/openai.rs) and [Soniox](../src-tauri/src/soniox.rs) | Convert provider responses into shared transcript events                                                         |
-| [Caption state](../src/captions.ts)                                           | Applies transcript events and updates live captions                                                              |
-| [Storage](../src-tauri/src/storage.rs)                                        | Stores settings, usage, knowledge, and meeting records in SQLite                                                 |
-| [Live summaries](../src-tauri/src/live_summary.rs)                            | Coalesces confirmed original speech, generates incremental meeting summaries, and publishes session-scoped views |
-| [Record analysis](../src-tauri/src/record_ai.rs)                              | Builds source-linked meeting notes, timeline entries, and diagram data                                           |
-| [Knowledge preparation](../src-tauri/src/knowledge_generate.rs)               | Builds and validates source-backed terminology before saving the cache                                           |
+```mermaid
+flowchart LR
+  subgraph UI["Frontend (React + TypeScript)"]
+    W["Workspace (Main Window)"]
+    CW["CaptionWindow (Overlay)"]
+    DOM["Domain Logic (captions, presentation, scroll)"]
+    API["IPC Client (api/client.ts)"]
+  end
 
-The independent caption window receives caption state from the main window. Meeting audio is written to WAV files and replayed alongside transcript segments. The application stores API keys separately through Windows Credential Manager, macOS Keychain, or Linux Secret Service.
+  subgraph Native["Native Backend (Rust / Tauri)"]
+    CMD["IPC Commands (commands/*)"]
+    SES["Session Orchestrator (session.rs)"]
+    AUD["Audio Capture + Mixer (audio/*, audio_mixer.rs, audio_feed.rs)"]
+    PRV["Providers (openai.rs, soniox.rs, luna.rs, openai_responses.rs)"]
+    AI["Meeting AI & Knowledge (live_summary.rs, record_ai.rs, knowledge_generate/*)"]
+    STG["SQLite Storage (storage/*)"]
+    CRD["OS Credentials (credentials.rs)"]
+  end
 
-Knowledge libraries are stored independently by domain and focus, with stable IDs and an enable flag per library. Existing single-cache data migrates on database initialization. Preparation keeps the previous library until a replacement passes validation; preparing another domain preserves all other libraries. Sessions capture a combined snapshot of enabled libraries at startup. Entries are interleaved across libraries before bounded ASR keyword selection so one large domain does not consume the entire budget. Usage accounting keeps knowledge preparation separate from live sessions and distinguishes known estimates from incomplete usage.
+  W --> DOM
+  W --> API
+  W -- "livecap-caption-state" --> CW
+  API --> CMD
+  CMD --> SES
+  CMD --> STG
+  CMD --> CRD
+  CMD --> AI
+  SES --> AUD
+  SES --> PRV
+  SES --> AI
+  SES --> STG
+  PRV -- "transcript / usage events" --> W
+```
 
-The macOS audio adapter links a Swift ScreenCaptureKit bridge at build time. A serial callback queue converts captured audio to mono PCM16 at the provider rate (16 kHz or 24 kHz). Idle periods produce silence so recording timelines retain pauses. Capture runs on a native worker; shutdown stops the stream and drains callbacks before releasing Rust state. No screen frames are registered for output. The caption window uses Tauri's macOS private API support for transparency.
+## Frontend layers (`src/`)
 
-The [Linux audio adapter](../src-tauri/src/audio/linux.rs) opens a native PulseAudio recording stream on the default playback device's monitor. The server converts input to mono PCM16 at the provider's sample rate. Linux closes both recording streams during a meeting pause and reopens the selected devices on resume to discard native buffering across that boundary.
+| Layer                                                    | Responsibility                                                                                                        |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [src/api/client.ts](../src/api/client.ts)                | Tauri `invoke` wrapper and shared IPC data types                                                                      |
+| [src/lib/format.ts](../src/lib/format.ts)                | Currency, duration, date, error, download, session-status, and caption-surface helpers                                |
+| [src/domain/](../src/domain/captions.ts)                 | Pure state & presentation logic (`captions`, `captionPresentation`, `sessionPresentation`, `scrollFollowing`, `hash`) |
+| [src/hooks/](../src/hooks/useTranscriptFollow.ts)        | Reusable React hooks for hash navigation and transcript auto-scrolling                                                |
+| [src/components/](../src/components/Dialog.tsx)          | Shared UI primitives (`Dialog`, `Switch`, `Notifications`, `NotesDocument`, `MeetingDiagram`, `UsageChart`)           |
+| [src/features/](../src/features/workspace/Workspace.tsx) | Feature views (`workspace`, `captions`, `records`, `usage`, `knowledge`, `settings`)                                  |
 
-Microphone capture is restricted to meetings and can be disabled before startup. Windows opens a WASAPI input client alongside loopback, macOS uses AVCaptureSession with an independent converter for microphone samples, and Linux opens a second PulseAudio stream from the default input. System playback and microphone audio enter a shared Rust PCM mixer on one 20 ms clock. Missing input contributes silence. Summation clamps PCM16 peaks without doubling duration. Source queues are bounded to 250 ms to prevent device clock drift from accumulating latency. Permission requests run on a blocking worker so system privacy dialogs do not freeze the main UI.
+The main window (`Workspace`) owns the session lifecycle and broadcasts caption snapshots to the independent overlay window (`CaptionWindow`, loaded via `?window=captions`).
 
-Pause/resume increments the audio feed generation. The mixer clears both source queues at a generation boundary, and the feed rejects a rendered packet if its generation is stale. This also covers a pause/resume racing between rendering and recording, so buffered microphone audio cannot be replayed when recording continues.
+## Native backend modules (`src-tauri/src/`)
 
-TLS initialization explicitly selects rustls's aws-lc-rs provider before creating HTTP, WebSocket, or updater clients. Reqwest and the WebSocket stack enable different crypto backends, so relying on rustls's automatic provider selection would panic. A session error boundary preserves the normal persistence and cleanup path when an unwinding task fails.
+| Module                                                                                                                                                                              | Responsibility                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| [lib.rs](../src-tauri/src/lib.rs)                                                                                                                                                   | Tauri builder, managed state setup, window lifecycle hooks, and command registration                                              |
+| [commands/](../src-tauri/src/commands/mod.rs)                                                                                                                                       | Tauri IPC commands split by domain (`settings`, `session`, `knowledge`, `records`, `shell`)                                       |
+| [session.rs](../src-tauri/src/session.rs)                                                                                                                                           | Coordinates audio capture, provider WebSocket streams, live translation, live summaries, and post-session archiving               |
+| [audio.rs](../src-tauri/src/audio.rs) & [audio/](../src-tauri/src/audio/linux.rs)                                                                                                   | Platform audio capture: Windows WASAPI (`windows.rs`), macOS ScreenCaptureKit + Swift (`macos.rs`), Linux PulseAudio (`linux.rs`) |
+| [audio_mixer.rs](../src-tauri/src/audio_mixer.rs) & [audio_feed.rs](../src-tauri/src/audio_feed.rs)                                                                                 | 20 ms clock PCM16 mixer (system + microphone) and pause-generation-gated audio forwarding                                         |
+| [openai.rs](../src-tauri/src/openai.rs) & [soniox.rs](../src-tauri/src/soniox.rs)                                                                                                   | Realtime speech-to-text WebSocket adapters converting provider frames into shared `StreamEvent`s                                  |
+| [openai_responses.rs](../src-tauri/src/openai_responses.rs)                                                                                                                         | Shared HTTP client pool, Responses API transport, status mapping, and `output_text` extraction                                    |
+| [luna.rs](../src-tauri/src/luna.rs)                                                                                                                                                 | Live translation worker (`gpt-6-luna`) with glossary, knowledge hints, and rolling context                                        |
+| [transcript.rs](../src-tauri/src/transcript.rs) & [transcript_segments.rs](../src-tauri/src/transcript_segments.rs)                                                                 | Shared transcript event model and cross-batch sentence boundary assembly                                                          |
+| [live_summary.rs](../src-tauri/src/live_summary.rs)                                                                                                                                 | Coalesces confirmed original speech and generates periodic provisional meeting summaries                                          |
+| [record_ai.rs](../src-tauri/src/record_ai.rs)                                                                                                                                       | Generates post-meeting source-linked notes, timelines, relationship diagrams, and Q&A answers                                     |
+| [knowledge.rs](../src-tauri/src/knowledge.rs), [knowledge_generate/](../src-tauri/src/knowledge_generate/mod.rs), [knowledge_documents.rs](../src-tauri/src/knowledge_documents.rs) | Domain terminology model, web/document research pipelines, and bounded ASR keyword selection                                      |
+| [storage/](../src-tauri/src/storage/mod.rs)                                                                                                                                         | SQLite persistence split into `settings`, `records`, `knowledge`, and `usage` with WAL mode and versioned migrations              |
+| [records.rs](../src-tauri/src/records.rs), [usage.rs](../src-tauri/src/usage.rs), [terms.rs](../src-tauri/src/terms.rs)                                                             | WAV recording/chunked playback, cost metering, and in-session learned term tracking                                               |
+| [credentials.rs](../src-tauri/src/credentials.rs) & [tls.rs](../src-tauri/src/tls.rs)                                                                                               | OS keychain/vault credential cache (zeroized on drop) and explicit `aws-lc-rs` rustls initialization                              |
 
-Meeting pause boundaries share one ordered audio feed with PCM packets. The native recorder and provider therefore consume identical active audio, without inserting a silent recording gap. Pause/resume operations are serialized with packet forwarding; the active session holds only a weak reference to the feed so a stopped capture still closes the provider channel. OpenAI commits the current turn on pause and clears its pre-roll at boundaries; Soniox sends manual finalization and filters its control token from captions. Both connections use periodic keepalive messages while audio is paused.
+## IPC & Event Contract
 
-The application manages a native credentials service separately from SQLite storage. It serializes credential-store reads and caches each provider's successful result for the lifetime of the process; denied reads remain retryable. Every API consumer uses this service. Successful writes and deletes update the cache atomically with respect to concurrent reads, and cached secret allocations use zeroing on drop. The frontend can query presence, save, or delete credentials but cannot retrieve them.
+- **Commands** (invoked via `api(command, args)`):
+  - **Settings & credentials**: `load_settings`, `save_settings`, `has_api_key`, `save_api_key`, `delete_api_key`, `app_update_info`, `caption_window_uses_compositor`
+  - **Live sessions**: `start_session`, `stop_session`, `set_meeting_paused`, `dismiss_learned_term`
+  - **Knowledge libraries**: `load_knowledge`, `list_knowledge_libraries`, `generate_knowledge`, `cancel_knowledge`, `set_knowledge_enabled`, `remove_knowledge_entry`, `clear_knowledge`, `open_knowledge_source`
+  - **Records & usage**: `list_records`, `get_record`, `update_record`, `delete_record`, `read_record_audio`, `generate_record_notes`, `ask_record`, `list_usage`, `list_knowledge_usage`, `storage_info`, `open_storage_folder`
+- **Backend → Frontend events**: `session-status`, `transcript`, `audio-level`, `translation-warning`, `session-usage`, `session-terms`, `session-summary`, `records-updated`, `record-summary-status`, `usage-updated`, `knowledge-progress`, `knowledge-updated`, `knowledge-learning`
+- **Window-to-window events**: `livecap-caption-state`, `livecap-caption-ready`, `livecap-stop-request`
 
-Live summary scheduling runs in the native session, independently of the currently visible page. It accepts only finalized original tokens from its own session and bounds the pending transcript to 16,000 characters and 256 excerpts. Each update combines previous validated timeline points with pending speech. One request runs at a time, failures retain pending material and back off, and shutdown drains in-flight analysis before usage is archived. Summary tokens are metered separately from translation. Live note citations retain their own source timestamps when archived; final record analysis replaces them only after it succeeds.
+## Audio capture, mixing & pause boundaries
+
+- **Windows** ([audio/windows.rs](../src-tauri/src/audio/windows.rs)): WASAPI loopback capture plus an optional WASAPI microphone client.
+- **macOS** ([audio/macos.rs](../src-tauri/src/audio/macos.rs) + [native/AudioCapture.swift](../src-tauri/native/AudioCapture.swift)): ScreenCaptureKit bridge (audio only, no screen frames) plus optional `AVCaptureSession` microphone capture. The caption window uses Tauri's `macos-private-api` for native transparency.
+- **Linux** ([audio/linux.rs](../src-tauri/src/audio/linux.rs)): PulseAudio (or PipeWire's PulseAudio service) recording streams on the default playback monitor and optional default input. Streams are closed during pause and reopened on resume to discard native buffering.
+
+When microphone capture is enabled in Meeting mode, system playback and microphone audio enter a shared Rust PCM16 mixer ([audio_mixer.rs](../src-tauri/src/audio_mixer.rs)) running on a 20 ms clock. Source queues are bounded to 250 ms to prevent clock drift, and summation clamps PCM16 peaks.
+
+Pause/resume increments the `AudioFeed` generation counter ([audio_feed.rs](../src-tauri/src/audio_feed.rs)). Both the recorder and provider share the same ordered packet feed so pause duration is excluded from both WAV recordings and transcript timestamps. Disk writes happen outside the feed mutex. OpenAI commits the active turn and clears pre-roll on pause; Soniox sends manual finalization and filters its control token. Both keep the connection alive with periodic keepalive frames while paused.
+
+## Storage, knowledge & credentials
+
+- **SQLite (`livecap.sqlite3`)**: Opened in WAL mode with a 5 s `busy_timeout`, `secure_delete = ON`, secondary indexes on timestamp columns, and one-time `PRAGMA user_version` migrations. `knowledge_libraries` is the single source of truth for domain libraries (existing single-cache `knowledge_cache` rows are migrated once at schema v1). Meeting audio WAV files live in the sibling `recordings/` directory.
+- **Knowledge snapshots**: Sessions capture a combined snapshot of enabled libraries at startup so background preparation does not disrupt an active session. Entries are interleaved across libraries before bounded ASR keyword selection.
+- **Credentials**: Managed by [credentials.rs](../src-tauri/src/credentials.rs) via Windows Credential Manager, macOS Keychain, or Linux Secret Service. Reads are serialized and cached per process in `Zeroizing<String>`; the frontend can check presence, save, or delete keys, but never read raw secrets.
+- **TLS**: [tls.rs](../src-tauri/src/tls.rs) installs rustls's `aws-lc-rs` crypto provider once at startup before any HTTP, WebSocket, or updater client is created.
