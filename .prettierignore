@@ -1,5 +1,4 @@
 dist/
-prototypes/
 docs/archive/
 src-tauri/target/
 src-tauri/gen/

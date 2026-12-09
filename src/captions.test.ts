@@ -3,18 +3,11 @@ import syntheticSonioxFrames from "../test-fixtures/soniox-stream.json";
 import {
   applyCaptionFrame,
   applyCaptionTokens,
-  applyTextTranslation,
   clearCaptionDrafts,
   createCaptionState,
-  createDemoCaptions,
-  createTextTranslationRequest,
-  editCaptionSegment,
   exportCaptions,
-  freezeCaptionSegment,
   HISTORY_LIMIT,
-  renameSpeaker,
   speakerLabel,
-  type TextTranslationAdapter,
   type TranscriptFrame,
   type TranscriptToken,
 } from "./captions";
@@ -280,18 +273,6 @@ describe("normalized OpenAI stream", () => {
       translation("failed", "失败后迟到", false, 2),
     );
     expect(state.drafts.map(({ text }) => text)).toEqual(["草稿二"]);
-
-    const edited = state.confirmed.find(
-      ({ providerItemId }) => providerItemId === "edited",
-    )!;
-    state = editCaptionSegment(state, edited.id, { text: "Sema analysis." });
-    step(translation("edited", "旧原文定稿", true, 3));
-    step(translation("edited", "恰好匹配本地修订号", true, 4));
-    expect(state.drafts).toEqual([]);
-    expect(state.confirmed.map(({ text }) => text)).toEqual([
-      "Clang.",
-      "Sema analysis.",
-    ]);
   });
 
   it("links out-of-order translations to their exact source and ignores old session frames", () => {
@@ -329,154 +310,6 @@ describe("normalized OpenAI stream", () => {
       },
     ]);
     expect(exportCaptions(state)).toContain("说话人未识别  Clang 编译器。");
-  });
-
-  it("keeps source and translation edits when duplicate or outdated provider events arrive", () => {
-    let state = createCaptionState();
-    state = applyCaptionFrame(
-      state,
-      frame(state, source("item_1", "Clam"), source("item_2", "Sema.")),
-    );
-    state = editCaptionSegment(state, state.confirmed[0].id, {
-      text: "Clang.",
-    });
-    state = applyCaptionFrame(
-      state,
-      frame(
-        state,
-        source("item_1", "Clam"),
-        translation("item_1", "过期"),
-        translation("item_2", "语义分析。"),
-      ),
-    );
-    const target = state.confirmed.find(({ lane }) => lane === "translation")!;
-    state = editCaptionSegment(state, target.id, { text: "Sema 阶段。" });
-    state = applyCaptionFrame(
-      state,
-      frame(state, translation("item_2", "过期")),
-    );
-    expect(state.confirmed.map(({ text }) => text)).toEqual([
-      "Clang.",
-      "Sema.",
-      "Sema 阶段。",
-    ]);
-  });
-});
-
-describe("external text translation seam", () => {
-  const options = {
-    sourceLanguage: "en",
-    targetLanguage: "zh",
-    glossary: ["Clang", "Sema"],
-  };
-  const fakeTranslator: TextTranslationAdapter = async ({
-    sessionId,
-    sourceSegmentId,
-    revision,
-  }) => ({
-    sessionId,
-    sourceSegmentId,
-    revision,
-    text: "请检查 Sema。",
-  });
-
-  it("uses confirmed original text, context, and explicit attribution", async () => {
-    const context = Array.from({ length: 4 }, (_, index) =>
-      token(String(index).repeat(220), {
-        speaker: String((index % 2) + 1),
-      }),
-    );
-    let state = applyCaptionTokens(createCaptionState(), [
-      ...context,
-      token("Check Sema.", { speaker: "1", language: "en" }),
-      token("检查", { translation_status: "translation" }),
-      token(" next", { is_final: false }),
-    ]);
-    const source = state.confirmed[4];
-    const request = createTextTranslationRequest(state, source.id, options)!;
-    expect(request).toMatchObject({
-      text: "Check Sema.",
-      sourceLanguage: "en",
-      targetLanguage: "zh",
-      speaker: "1",
-      glossary: ["Clang", "Sema"],
-      precedingContext: ["1", "2", "3"].map((value) => value.repeat(200)),
-    });
-    expect(
-      createTextTranslationRequest(state, state.drafts[0].id, options),
-    ).toBeUndefined();
-    expect(
-      createTextTranslationRequest(state, state.confirmed[5].id, options),
-    ).toBeUndefined();
-
-    const result = await fakeTranslator(request);
-    state = applyTextTranslation(state, request, result);
-    expect(state.confirmed[state.confirmed.length - 1]).toMatchObject({
-      lane: "translation",
-      speaker: "1",
-      text: result.text,
-      language: "zh",
-      externalTranslation: {
-        sessionId: state.sessionId,
-        sourceSegmentId: source.id,
-        revision: source.revision,
-      },
-    });
-    expect(applyTextTranslation(state, request, result)).toBe(state);
-  });
-
-  it("rejects stale results across appends, source edits, and sessions with reused IDs", async () => {
-    let state = applyCaptionTokens(createCaptionState(), [token("Check")]);
-    const sourceId = state.confirmed[0].id;
-    const draftRequest = createTextTranslationRequest(
-      state,
-      sourceId,
-      options,
-    )!;
-    const draftResult = await fakeTranslator(draftRequest);
-    state = applyCaptionTokens(state, [token(" Sema.")]);
-    expect(applyTextTranslation(state, draftRequest, draftResult)).toBe(state);
-
-    const fullRequest = createTextTranslationRequest(state, sourceId, options)!;
-    const fullResult = await fakeTranslator(fullRequest);
-    state = applyTextTranslation(state, fullRequest, fullResult);
-    expect(state.confirmed).toHaveLength(2);
-    state = editCaptionSegment(state, sourceId, { text: "Inspect Sema." });
-    expect(state.confirmed).toHaveLength(1);
-    expect(applyTextTranslation(state, fullRequest, fullResult)).toBe(state);
-
-    const newSession = applyCaptionTokens(createCaptionState(), [
-      token("Check"),
-      token(" Sema."),
-    ]);
-    expect(newSession.confirmed[0]).toMatchObject({
-      id: sourceId,
-      revision: fullRequest.revision,
-    });
-    expect(applyTextTranslation(newSession, fullRequest, fullResult)).toBe(
-      newSession,
-    );
-  });
-
-  it("keeps manual translation corrections when duplicate or newer results arrive", async () => {
-    let state = applyCaptionTokens(createCaptionState(), [
-      token("Check Sema."),
-    ]);
-    const sourceId = state.confirmed[0].id;
-    const request = createTextTranslationRequest(state, sourceId, options)!;
-    const result = await fakeTranslator(request);
-    state = applyTextTranslation(state, request, result);
-    state = editCaptionSegment(state, state.confirmed[1].id, {
-      text: "请查看 Sema。",
-    });
-    expect(applyTextTranslation(state, request, result)).toBe(state);
-
-    state = editCaptionSegment(state, sourceId, { text: "Inspect Sema." });
-    const newer = createTextTranslationRequest(state, sourceId, options)!;
-    expect(
-      applyTextTranslation(state, newer, await fakeTranslator(newer)),
-    ).toBe(state);
-    expect(exportCaptions(state)).toContain("请查看 Sema。");
   });
 });
 
@@ -588,44 +421,6 @@ describe("caption state", () => {
     ).toBe("说话人未识别");
   });
 
-  it("keeps corrections and speaker names stable as more tokens arrive", () => {
-    let state = applyCaptionTokens(createCaptionState(), [
-      token("seamer", { speaker: "1" }),
-    ]);
-    const { id } = state.confirmed[0];
-    state = editCaptionSegment(state, id, { text: "Sema", speaker: "2" });
-    state = renameSpeaker(state, "2", "  Chen  ");
-    state = applyCaptionTokens(state, [token(" continues", { speaker: "1" })]);
-    expect(state.confirmed[0]).toMatchObject({
-      id,
-      text: "Sema",
-      speaker: "2",
-    });
-    expect(state.confirmed[1].id).not.toBe(id);
-    expect(exportCaptions(state)).toContain("Chen  Sema");
-    expect(speakerLabel(renameSpeaker(state, "2", ""), "2")).toBe("说话人 2");
-    expect(
-      editCaptionSegment(state, id, { speaker: null }).confirmed[0].speaker,
-    ).toBeUndefined();
-  });
-
-  it("keeps arrivals separate while a correction is in progress", () => {
-    const state = applyCaptionTokens(createCaptionState(), [token("Clam")]);
-    const { id } = state.confirmed[0];
-    const queued = applyCaptionTokens(state, [token(" parses")]);
-    const incoming = applyCaptionTokens(freezeCaptionSegment(queued, id), [
-      token(" templates"),
-    ]);
-    const corrected = editCaptionSegment(incoming, id, {
-      text: "Clang",
-      baseText: "Clam",
-    });
-    expect(corrected.confirmed.map((segment) => segment.text)).toEqual([
-      "Clang parses",
-      " templates",
-    ]);
-  });
-
   it("preserves independent drafts in a response that also closes a confirmed utterance", () => {
     const state = applyCaptionTokens(createCaptionState(), [
       token("First speaker", { speaker: "1" }),
@@ -675,18 +470,6 @@ describe("caption state", () => {
       text: `${recent.text} continued`,
     });
     expect(exportCaptions(state)).toContain("较早的 3 段已移除");
-  });
-
-  it("provides two local demo speakers with both lanes and unexported drafts", () => {
-    const demo = createDemoCaptions();
-    expect(new Set(demo.confirmed.map((segment) => segment.speaker))).toEqual(
-      new Set(["1", "2"]),
-    );
-    expect(demo.drafts).toHaveLength(2);
-    const exported = exportCaptions(demo);
-    expect(exported).toContain("LLVM");
-    expect(exported).toContain("译文");
-    expect(exported).not.toContain(demo.drafts[0].text);
   });
 });
 

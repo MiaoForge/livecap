@@ -27,7 +27,7 @@ use records::{
     StorageInfo, UsageEntry,
 };
 use session::Sessions;
-use storage::{Settings, Storage, Transcript};
+use storage::{Settings, Storage};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use transcript::Provider;
 
@@ -328,21 +328,6 @@ fn open_shell_item(item: &std::ffi::OsStr) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_transcript(storage: State<'_, Storage>, content: String) -> Result<i64, String> {
-    storage.save_transcript(&content)
-}
-
-#[tauri::command]
-fn list_transcripts(storage: State<'_, Storage>) -> Result<Vec<Transcript>, String> {
-    storage.list_transcripts()
-}
-
-#[tauri::command]
-fn delete_transcript(storage: State<'_, Storage>, id: i64) -> Result<(), String> {
-    storage.delete_transcript(id)
-}
-
-#[tauri::command]
 fn delete_record(
     storage: State<'_, Storage>,
     directory: State<'_, RecordingsDirectory>,
@@ -551,9 +536,6 @@ pub fn run() {
             remove_knowledge_entry,
             clear_knowledge,
             open_knowledge_source,
-            save_transcript,
-            list_transcripts,
-            delete_transcript,
             list_records,
             delete_record,
             list_usage,

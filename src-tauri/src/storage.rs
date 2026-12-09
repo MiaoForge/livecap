@@ -80,6 +80,7 @@ impl Settings {
     }
 }
 
+#[cfg(test)]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transcript {
@@ -696,6 +697,7 @@ impl Storage {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn save_transcript(&self, content: &str) -> Result<i64, String> {
         if content.trim().is_empty() {
             return Err("当前没有可保存的字幕。".into());
@@ -710,6 +712,7 @@ impl Storage {
         Ok(connection.last_insert_rowid())
     }
 
+    #[cfg(test)]
     pub fn list_transcripts(&self) -> Result<Vec<Transcript>, String> {
         let connection = self.connection()?;
         let mut query = connection
@@ -778,6 +781,7 @@ impl Storage {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn delete_transcript(&self, id: i64) -> Result<(), String> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction().map_err(|_| STORAGE_ERROR)?;
