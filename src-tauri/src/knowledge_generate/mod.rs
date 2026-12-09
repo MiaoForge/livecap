@@ -8,7 +8,7 @@ use crate::knowledge::{
 };
 use crate::openai_responses::LUNA_MODEL as MODEL;
 use crate::usage::Tokens;
-use futures_util::{StreamExt, TryStreamExt, stream};
+use futures_util::{StreamExt, stream};
 use preset::{LLVM_CLANG_AREAS, llvm_clang_preset, restrict_llvm_sources};
 use reqwest::{
     Client, Url,
@@ -267,13 +267,34 @@ async fn call(
     auth: &HeaderValue,
     payload: Value,
 ) -> Result<Value, String> {
+    const MAX_RETRIES: u32 = 2;
+    for attempt in 0..=MAX_RETRIES {
+        match call_once(client, endpoint, auth, &payload).await {
+            Ok(value) => return Ok(value),
+            Err((error, retryable)) if retryable && attempt < MAX_RETRIES => {
+                let _ = error;
+                tokio::time::sleep(Duration::from_secs(u64::from(attempt + 1)))
+                    .await;
+            }
+            Err((error, _)) => return Err(error),
+        }
+    }
+    unreachable!("loop returns on final attempt")
+}
+
+async fn call_once(
+    client: &Client,
+    endpoint: &str,
+    auth: &HeaderValue,
+    payload: &Value,
+) -> Result<Value, (String, bool)> {
     let mut response = client
         .post(endpoint)
         .header(AUTHORIZATION, auth.clone())
-        .json(&payload)
+        .json(payload)
         .send()
         .await
-        .map_err(|error| response_transport_error(&error, ""))?;
+        .map_err(|error| (response_transport_error(&error, ""), true))?;
     let request_id = response
         .headers()
         .get("x-request-id")
@@ -286,6 +307,7 @@ async fn call(
         |message: &str| format!("{message}{request_id}。{FAILURE_NOTE}");
     let status = response.status().as_u16();
     if status != 200 {
+        let retryable = status == 429 || (500..=599).contains(&status);
         let detail = match status {
             400 | 422 => "OpenAI 拒绝了请求参数",
             401 | 403 => "OpenAI 拒绝访问，请检查密钥和模型权限",
@@ -293,22 +315,23 @@ async fn call(
             500..=599 => "OpenAI 服务端出错",
             _ => "OpenAI 返回了意外的 HTTP 状态",
         };
-        return Err(failure(&format!("{detail}（HTTP {status}）")));
+        return Err((
+            failure(&format!("{detail}（HTTP {status}）")),
+            retryable,
+        ));
     }
 
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| response_transport_error(&error, &request_id))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        (response_transport_error(&error, &request_id), true)
+    })? {
         if chunk.len() > MAX_BODY - body.len() {
-            return Err(failure("OpenAI 响应超过本地读取上限"));
+            return Err((failure("OpenAI 响应超过本地读取上限"), false));
         }
         body.extend_from_slice(&chunk);
     }
     let value: Value = serde_json::from_slice(&body)
-        .map_err(|_| failure("无法解析 OpenAI 返回的 JSON"))?;
+        .map_err(|_| (failure("无法解析 OpenAI 返回的 JSON"), false))?;
     match value["status"].as_str() {
         Some("completed") => Ok(value),
         Some("incomplete") => {
@@ -317,11 +340,11 @@ async fn call(
                 Some("content_filter") => "模型输出被内容过滤中断",
                 _ => "OpenAI 返回的结果不完整",
             };
-            Err(failure(detail))
+            Err((failure(detail), false))
         }
-        Some("failed") => Err(failure("OpenAI 已接收请求，但处理失败")),
-        Some("cancelled") => Err(failure("OpenAI 中止了请求")),
-        _ => Err(failure("OpenAI 返回了意外的处理状态")),
+        Some("failed") => Err((failure("OpenAI 已接收请求，但处理失败"), true)),
+        Some("cancelled") => Err((failure("OpenAI 中止了请求"), false)),
+        _ => Err((failure("OpenAI 返回了意外的处理状态"), false)),
     }
 }
 
@@ -1001,19 +1024,43 @@ async fn generate_llvm_documents(
     let mut reads = stream::iter(reads).buffered(4);
     let mut jobs = Vec::new();
     let mut sources = Vec::new();
-    while let Some((area, url, title, batches)) = reads.try_next().await? {
-        sources.push(KnowledgeSource {
-            url: url.into(),
-            title,
-        });
-        report_progress(
-            progress,
-            "reading-documents",
-            Some(area),
-            sources.len(),
-            total,
-        );
-        jobs.extend(batches.into_iter().map(|batch| (area, url, batch)));
+    let mut read_done = 0;
+    let mut last_read_error = None;
+    while let Some(outcome) = reads.next().await {
+        read_done += 1;
+        match outcome {
+            Ok((area, url, title, batches)) => {
+                sources.push(KnowledgeSource {
+                    url: url.into(),
+                    title,
+                });
+                report_progress(
+                    progress,
+                    "reading-documents",
+                    Some(area),
+                    read_done,
+                    total,
+                );
+                jobs.extend(
+                    batches.into_iter().map(|batch| (area, url, batch)),
+                );
+            }
+            Err(error) => {
+                last_read_error = Some(error);
+                report_progress(
+                    progress,
+                    "reading-documents",
+                    None,
+                    read_done,
+                    total,
+                );
+            }
+        }
+    }
+    if jobs.is_empty() {
+        return Err(last_read_error.unwrap_or_else(|| {
+            format!("未能读取任何官方文档。{FAILURE_NOTE}")
+        }));
     }
 
     let total = jobs.len();
@@ -1037,21 +1084,41 @@ async fn generate_llvm_documents(
     let mut entries = Vec::new();
     let mut responses = Vec::new();
     let mut covered = HashSet::new();
-    while let Some((area, response, terms)) = work.try_next().await? {
-        if !terms.is_empty() {
-            covered.insert(area);
+    let mut completed = 0;
+    let mut last_extract_error = None;
+    while let Some(outcome) = work.next().await {
+        completed += 1;
+        match outcome {
+            Ok((area, response, terms)) => {
+                if !terms.is_empty() {
+                    covered.insert(area);
+                }
+                entries.extend(terms);
+                responses.push(response);
+                report_progress(
+                    progress,
+                    "extracting-documents",
+                    Some(area),
+                    completed,
+                    total,
+                );
+            }
+            Err(error) => {
+                last_extract_error = Some(error);
+                report_progress(
+                    progress,
+                    "extracting-documents",
+                    None,
+                    completed,
+                    total,
+                );
+            }
         }
-        entries.extend(terms);
-        responses.push(response);
-        report_progress(
-            progress,
-            "extracting-documents",
-            Some(area),
-            responses.len(),
-            total,
-        );
     }
     if entries.is_empty() {
+        if let Some(error) = last_extract_error {
+            return Err(error);
+        }
         let missing: Vec<_> = LLVM_CLANG_AREAS
             .iter()
             .map(|(area, _)| *area)

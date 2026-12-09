@@ -1,4 +1,5 @@
 use super::*;
+use futures_util::TryStreamExt;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
@@ -679,4 +680,59 @@ fn explicit_reference_outside_llvm_removes_the_automatic_domain_filter() {
         input["starting_urls"][1],
         "https://github.com/llvm/llvm-project"
     );
+}
+
+#[tokio::test]
+async fn call_retries_transient_server_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint =
+        format!("http://{}/v1/responses", listener.local_addr().unwrap());
+    let ok_body = extraction(json!([entry("Sema", DOCS)])).to_string();
+    let mock = thread::spawn(move || {
+        for (status, body) in [
+            ("502 Bad Gateway", r#"{"error":"upstream"}"#.to_string()),
+            ("200 OK", ok_body),
+        ] {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut line = String::new();
+            let mut length = 0usize;
+            loop {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse::<usize>().unwrap();
+                }
+            }
+            let mut bytes = vec![0; length];
+            reader.read_exact(&mut bytes).unwrap();
+            write!(
+                socket,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let (_, terms) = extract_document_batch(
+        &Client::new(),
+        &endpoint,
+        &HeaderValue::from_static("Bearer fixture"),
+        "AST",
+        DOCS,
+        "## Semantic analysis\nSema checks declarations and types.",
+    )
+    .await
+    .unwrap();
+    mock.join().unwrap();
+    assert_eq!(terms.len(), 1);
+    assert_eq!(terms[0].term, "Sema");
 }
