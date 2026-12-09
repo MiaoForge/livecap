@@ -256,10 +256,58 @@ impl KnowledgeCache {
     }
 
     pub fn source_url(&self, url: &str) -> Option<reqwest::Url> {
-        if !validate_public_url(url) || !self.sources.iter().any(|source| source.url == url) {
+        if !self.sources.iter().any(|source| source.url == url) {
             return None;
         }
-        reqwest::Url::parse(url).ok()
+        validate_public_url(url).then(|| reqwest::Url::parse(url).ok())?
+    }
+
+    pub fn merge_meeting_entries(
+        &mut self,
+        sources: Vec<KnowledgeSource>,
+        entries: Vec<KnowledgeEntry>,
+    ) -> usize {
+        let mut known: HashSet<_> = self
+            .entries
+            .iter()
+            .flat_map(|entry| std::iter::once(&entry.term).chain(&entry.aliases))
+            .map(|term| term.to_ascii_lowercase())
+            .collect();
+        let mut urls: HashSet<_> = self
+            .sources
+            .iter()
+            .map(|source| source.url.clone())
+            .collect();
+        let mut added = 0;
+        for entry in entries {
+            let names: Vec<_> = std::iter::once(&entry.term)
+                .chain(&entry.aliases)
+                .map(|term| term.to_ascii_lowercase())
+                .collect();
+            if names.iter().any(|term| known.contains(term)) {
+                continue;
+            }
+            let new_sources: Vec<_> = sources
+                .iter()
+                .filter(|source| {
+                    !urls.contains(&source.url) && entry.source_urls.contains(&source.url)
+                })
+                .collect();
+            if urls.len() + new_sources.len() > MAX_KNOWLEDGE_SOURCES {
+                continue;
+            }
+            for source in new_sources {
+                urls.insert(source.url.clone());
+                self.sources.push(KnowledgeSource {
+                    url: source.url.clone(),
+                    title: source.title.clone(),
+                });
+            }
+            known.extend(names);
+            self.entries.push(entry);
+            added += 1;
+        }
+        added
     }
 
     pub fn retrieve(
@@ -286,9 +334,6 @@ impl KnowledgeCache {
             .entries
             .iter()
             .filter_map(|entry| {
-                if !valid_spoken_term(&entry.term) {
-                    return None;
-                }
                 if std::iter::once(&entry.term)
                     .chain(&entry.aliases)
                     .any(|term| manual.contains(&term.trim().to_lowercase()))
@@ -297,7 +342,6 @@ impl KnowledgeCache {
                 }
                 let score = std::iter::once(&entry.term)
                     .chain(&entry.aliases)
-                    .filter(|term| valid_spoken_term(term))
                     .map(|term| {
                         let term = term.trim().to_lowercase();
                         let weight = term.chars().count();
@@ -397,12 +441,7 @@ pub(crate) fn contains_term(text: &str, term: &str) -> bool {
 fn topic_words(text: &str) -> HashSet<&str> {
     text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| word.chars().count() >= 2)
-        .filter(|word| {
-            !matches!(
-                *word,
-                "the" | "of" | "and" | "for" | "in" | "to" | "with" | "llvm" | "clang"
-            )
-        })
+        .filter(|word| !matches!(*word, "the" | "of" | "and" | "for" | "in" | "to" | "with"))
         .collect()
 }
 
@@ -446,23 +485,6 @@ impl KnowledgeCache {
         }
         if self.entries.is_empty() {
             self.enabled = false;
-        }
-    }
-
-    pub(crate) fn normalize_translations(&mut self) {
-        let llvm = self.focus.to_ascii_lowercase().contains("llvm");
-        for entry in &mut self.entries {
-            let key = hotword_key(&entry.term);
-            if key == "profileguidedoptimization"
-                || (key == "pgo"
-                    && (llvm
-                        || entry
-                            .aliases
-                            .iter()
-                            .any(|alias| hotword_key(alias) == "profileguidedoptimization")))
-            {
-                entry.translation = "剖析引导优化".into();
-            }
         }
     }
 }
@@ -822,14 +844,7 @@ mod tests {
         ]);
         for entry in &mut cache.entries[..3] {
             entry.aliases = vec!["PGO".into()];
-            entry.translation = "配置文件引导优化".into();
         }
-        cache.normalize_translations();
-        assert!(
-            cache.entries[..3]
-                .iter()
-                .all(|entry| entry.translation == "剖析引导优化")
-        );
         assert_eq!(
             merge_asr_terms(&[], Some(&cache), "LLVM profile-guided optimization"),
             ["Profile-Guided Optimization", "PGO", "Loop Optimization"],
