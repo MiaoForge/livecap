@@ -1,7 +1,7 @@
 import { ErrorNotice } from "./Notifications";
 import { Check, FileText, LoaderCircle, Sparkles } from "lucide-react";
-import { time } from "./clientApi";
-import type { LiveSummary } from "./clientApi";
+import { time } from "../lib/format";
+import type { LiveSummary } from "../api/client";
 import { NotesDocument } from "./NotesDocument";
 import { MeetingDiagram } from "./MeetingDiagram";
 

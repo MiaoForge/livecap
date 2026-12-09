@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { createCaptionState } from "./captions";
-import type { LiveSummary } from "./clientApi";
+import { createCaptionState } from "../domain/captions";
+import type { LiveSummary } from "../api/client";
 import { LiveSession } from "./LiveSession";
 import { LiveSummaryPanel } from "./LiveSummaryPanel";
 import { NotesDocument } from "./NotesDocument";

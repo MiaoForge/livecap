@@ -1,10 +1,10 @@
-import { useNotify } from "./Notifications";
+import { useNotify } from "../../components/Notifications";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { api, desktop } from "./clientApi";
-import type { Settings, Provider } from "./clientApi";
+import { api, desktop } from "../../api/client";
+import type { Settings, Provider } from "../../api/client";
 export const languages = [
   ["en", "英语"],
   ["zh", "简体中文"],

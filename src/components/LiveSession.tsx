@@ -11,14 +11,14 @@ import {
   Sparkles,
   Square,
 } from "lucide-react";
-import type { CaptionState } from "./captions";
-import { money, time } from "./clientApi";
-import type { LiveSummary, Usage } from "./clientApi";
-import { useTranscriptFollow } from "./useTranscriptFollow";
-import { selectSessionTranscript } from "./sessionPresentation";
-import type { SessionLine } from "./sessionPresentation";
+import type { CaptionState } from "../domain/captions";
+import { isActiveSessionStatus, money, time } from "../lib/format";
+import type { LiveSummary, Usage } from "../api/client";
+import { useTranscriptFollow } from "../hooks/useTranscriptFollow";
+import { selectSessionTranscript } from "../domain/sessionPresentation";
+import type { SessionLine } from "../domain/sessionPresentation";
 import { LiveSummaryPanel } from "./LiveSummaryPanel";
-import { languageName } from "./ProductSettings";
+import { languageName } from "../features/settings/ProductSettings";
 
 type Props = {
   captions: CaptionState;
@@ -81,9 +81,7 @@ export function LiveSession({
     tab === "translation",
   );
   const originalsPane = originalFollow.pane;
-  const active = ["connecting", "listening", "paused", "stopping"].includes(
-    status,
-  );
+  const active = isActiveSessionStatus(status);
   const paused = status === "paused";
   const stateLabel =
     (

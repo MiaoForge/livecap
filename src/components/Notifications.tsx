@@ -3,7 +3,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useState,
 } from "react";
 import type { ReactNode } from "react";
@@ -23,10 +22,15 @@ export function appendNotice(current: Notice[], next: Notice): Notice[] {
 const NotificationContext = createContext<
   (message: string, kind?: NoticeKind) => void
 >(() => {});
+const DialogHostContext = createContext<(dialog: Element | null) => void>(
+  () => {},
+);
 export const useNotify = () => useContext(NotificationContext);
+export const useRegisterDialogHost = () => useContext(DialogHostContext);
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [dialogHost, setDialogHost] = useState<Element | null>(null);
   const notify = useCallback((message: string, kind: NoticeKind = "error") => {
     if (!message.trim()) return;
     setNotices((current) =>
@@ -44,8 +48,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   );
   return (
     <NotificationContext.Provider value={notify}>
-      {children}
-      <NotificationCenter notices={notices} dismiss={dismiss} />
+      <DialogHostContext.Provider value={setDialogHost}>
+        {children}
+        <NotificationCenter
+          notices={notices}
+          dismiss={dismiss}
+          host={dialogHost}
+        />
+      </DialogHostContext.Provider>
     </NotificationContext.Provider>
   );
 }
@@ -104,33 +114,22 @@ export function NoticeCard({
 function NotificationCenter({
   notices,
   dismiss,
+  host,
 }: {
   notices: Notice[];
   dismiss: (id: number) => void;
+  host: Element | null;
 }) {
-  const [host, setHost] = useState<Element | null>(null);
-  // A modal dialog is in the top layer; keep its notifications reachable there.
-  useLayoutEffect(() => {
-    const sync = () =>
-      setHost(document.querySelector("dialog[open]") ?? document.body);
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["open"],
-    });
-    return () => observer.disconnect();
-  }, []);
-  return host
+  const target =
+    host ?? (typeof document !== "undefined" ? document.body : null);
+  return target
     ? createPortal(
         <section className="notification-center" aria-label="通知">
           {notices.map((notice) => (
             <NoticeCard key={notice.id} notice={notice} dismiss={dismiss} />
           ))}
         </section>,
-        host,
+        target,
       )
     : null;
 }

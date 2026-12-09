@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { navigateHash, observeHash, pageFromHash } from "./hashNavigation";
+import {
+  navigateHash,
+  observeHash,
+  pageFromHash,
+} from "../domain/hashNavigation";
 
 export function useHashNavigation(onHistoryChange: () => void) {
   const [page, setPage] = useState(() => pageFromHash(window.location.hash));

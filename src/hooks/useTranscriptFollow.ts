@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, TouchEvent, UIEvent, WheelEvent } from "react";
-import { followsAfterScroll, scrollPosition } from "./scrollFollowing";
+import { followsAfterScroll, scrollPosition } from "../domain/scrollFollowing";
 
 export function useTranscriptFollow(content: unknown, visible = true) {
   const pane = useRef<HTMLDivElement>(null);

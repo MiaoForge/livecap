@@ -1,6 +1,67 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { time } from "./clientApi";
+import { time } from "../lib/format";
+
+export type NoteBlock =
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "bullet"; text: string }
+  | { kind: "paragraph"; text: string };
+
+export type NoteSection = {
+  title: string | null;
+  blocks: NoteBlock[];
+};
+
+const splitCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, "")
+    .split("|")
+    .map((cell) => cell.trim());
+
+export function parseNotesDocument(text: string): NoteSection[] {
+  const lines = text.split("\n");
+  const sections: NoteSection[] = [];
+  let title: string | null = null;
+  let blocks: NoteBlock[] = [];
+
+  const flush = () => {
+    if (title !== null || blocks.length > 0) {
+      sections.push({ title, blocks });
+      title = null;
+      blocks = [];
+    }
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+    if (line.startsWith("|") && lines[i + 1]?.match(/^\s*\|?[\s:|-]+\|\s*$/)) {
+      const head = splitCells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|"))
+        rows.push(splitCells(lines[i++]));
+      blocks.push({ kind: "table", head, rows });
+      continue;
+    }
+    if (/^#{1,6}\s/.test(line)) {
+      flush();
+      title = line.replace(/^#+\s/, "");
+    } else if (/^[-*]\s/.test(line)) {
+      blocks.push({ kind: "bullet", text: line.slice(2) });
+    } else {
+      blocks.push({ kind: "paragraph", text: line });
+    }
+    i++;
+  }
+  flush();
+  return sections;
+}
 
 type NotesProps = {
   text: string;
@@ -118,92 +179,53 @@ export function NotesDocument({
     });
   }
   if (plain) return <pre className="record-plain-note">{inline(text)}</pre>;
-  const lines = text.split("\n"),
-    blocks: ReactNode[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i].trim();
-    if (!line) {
-      i++;
-      continue;
-    }
-    if (line.startsWith("|") && lines[i + 1]?.match(/^\s*\|?[\s:|-]+\|\s*$/)) {
-      const cells = (s: string) =>
-        s
-          .trim()
-          .replace(/^\||\|$/g, "")
-          .split("|")
-          .map((x) => x.trim());
-      const head = cells(line);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim().startsWith("|"))
-        rows.push(cells(lines[i++]));
-      blocks.push(
-        <table key={i}>
-          <thead>
-            <tr>
-              {head.map((x, k) => (
-                <th key={k}>{inline(x)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, k) => (
-              <tr key={k}>
-                {row.map((x, j) => (
-                  <td key={j}>{inline(x)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>,
-      );
-      continue;
-    }
-    if (/^#{1,6}\s/.test(line))
-      blocks.push(<h3 key={i}>{inline(line.replace(/^#+\s/, ""))}</h3>);
-    else if (/^[-*]\s/.test(line))
-      blocks.push(
-        <div className="note-bullet" key={i}>
-          <span>•</span>
-          <p>{inline(line.slice(2))}</p>
-        </div>,
-      );
-    else blocks.push(<p key={i}>{inline(line)}</p>);
-    i++;
-  }
-  const sections: ReactNode[] = [];
-  let content: ReactNode[] = [];
-  let title: ReactNode = null;
-  function finishSection() {
-    if (!title && !content.length) return;
-    sections.push(
-      <section
-        key={sections.length}
-        className={
-          "note-section " +
-          (sections.length === 0 && title ? "note-summary-section" : "")
-        }
-      >
-        {title}
-        {content}
-      </section>,
-    );
-    content = [];
-    title = null;
-  }
-  for (const block of blocks) {
-    if (
-      typeof block === "object" &&
-      block &&
-      "type" in block &&
-      block.type === "h3"
-    ) {
-      finishSection();
-      title = block;
-    } else content.push(block);
-  }
-  finishSection();
-  return <div className="native-note">{sections}</div>;
+  const sections = parseNotesDocument(text);
+  return (
+    <div className="native-note">
+      {sections.map((section, sectionIndex) => (
+        <section
+          key={sectionIndex}
+          className={
+            "note-section " +
+            (sectionIndex === 0 && section.title ? "note-summary-section" : "")
+          }
+        >
+          {section.title && <h3>{inline(section.title)}</h3>}
+          {section.blocks.map((block, blockIndex) => {
+            if (block.kind === "table") {
+              return (
+                <table key={blockIndex}>
+                  <thead>
+                    <tr>
+                      {block.head.map((cell, k) => (
+                        <th key={k}>{inline(cell)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, k) => (
+                      <tr key={k}>
+                        {row.map((cell, j) => (
+                          <td key={j}>{inline(cell)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              );
+            }
+            if (block.kind === "bullet") {
+              return (
+                <div className="note-bullet" key={blockIndex}>
+                  <span>•</span>
+                  <p>{inline(block.text)}</p>
+                </div>
+              );
+            }
+            return <p key={blockIndex}>{inline(block.text)}</p>;
+          })}
+        </section>
+      ))}
+    </div>
+  );
 }

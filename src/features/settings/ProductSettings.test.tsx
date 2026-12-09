@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { ProductSettings } from "./ProductSettings";
-import { defaults } from "./clientApi";
+import { defaults } from "../../api/client";
 
 it.each([
   { microphone: true, active: false },

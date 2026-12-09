@@ -1,4 +1,4 @@
-import { money } from "./clientApi";
+import { money } from "../lib/format";
 
 export type DailyUsage = { day: number; cost: number; minutes: number };
 export function UsageChart({

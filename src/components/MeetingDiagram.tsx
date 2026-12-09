@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { RecordDiagram } from "./clientApi";
+import type { RecordDiagram } from "../api/client";
+import { downloadBlob, formatError } from "../lib/format";
 
 export function MeetingDiagram({ diagram }: { diagram: RecordDiagram }) {
   const surface = useRef<HTMLDivElement>(null);
@@ -124,22 +125,17 @@ export function MeetingDiagram({ diagram }: { diagram: RecordDiagram }) {
         ),
       );
     })().catch((reason) => {
-      if (!disposed)
-        setError(reason instanceof Error ? reason.message : String(reason));
+      if (!disposed) setError(formatError(reason));
     });
     return () => {
       disposed = true;
     };
   }, [diagram]);
   function download() {
-    const url = URL.createObjectURL(
+    downloadBlob(
       new Blob([scene], { type: "application/json" }),
+      "会议关系图.excalidraw",
     );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "会议关系图.excalidraw";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return (
     <figure className="meeting-diagram">

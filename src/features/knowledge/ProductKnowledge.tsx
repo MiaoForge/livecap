@@ -1,14 +1,14 @@
-import { ErrorNotice } from "./Notifications";
+import { ErrorNotice } from "../../components/Notifications";
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ChevronRight, Sparkles } from "lucide-react";
-import { api, desktop, date, money } from "./clientApi";
+import { api, desktop, date, money } from "../../api/client";
 import type {
   Knowledge,
   KnowledgeLibrary,
   KnowledgeProgress,
   Settings,
-} from "./clientApi";
+} from "../../api/client";
 export type LearnedTerm = {
   term: string;
   occurrences: number;

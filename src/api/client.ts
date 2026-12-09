@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { TranscriptFrame } from "./captions";
+import type { TranscriptFrame } from "../domain/captions";
+export { date, money, time } from "../lib/format";
 export const desktop = isTauri();
 export type Provider = "openai" | "soniox";
 export type Settings = {
@@ -133,21 +134,6 @@ export function api<T>(
     return Promise.reject(new Error("请在桌面客户端中使用此功能。"));
   return invoke<T>(command, args);
 }
-export const money = (v: number | null | undefined) =>
-  v == null ? "—" : "$" + v.toFixed(v > 0 && v < 0.01 ? 4 : 2);
-export const time = (ms: number) =>
-  `${Math.floor(ms / 60000)
-    .toString()
-    .padStart(2, "0")}:${Math.floor((ms / 1000) % 60)
-    .toString()
-    .padStart(2, "0")}`;
-export const date = (s: string) =>
-  new Date(s).toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
 export type UsageEntry = {
   id: string;

@@ -1,11 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ProductKnowledge } from "./ProductKnowledge";
-import { defaults } from "./clientApi";
-import type { Knowledge } from "./clientApi";
+import { defaults } from "../../api/client";
+import type { Knowledge } from "../../api/client";
 
-vi.mock("./clientApi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./clientApi")>()),
+vi.mock("../../api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/client")>()),
   desktop: true,
 }));
 

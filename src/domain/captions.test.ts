@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import syntheticSonioxFrames from "../test-fixtures/soniox-stream.json";
+import syntheticSonioxFrames from "../../test-fixtures/soniox-stream.json";
 import {
   applyCaptionFrame,
   applyCaptionTokens,
