@@ -209,6 +209,7 @@ export function ProductSettings({
   keys,
   onKeys,
   active,
+  compositorManagesCaptions = false,
   preview,
   fail,
   initialTab = "general",
@@ -219,6 +220,7 @@ export function ProductSettings({
   keys: Partial<Record<Provider, boolean>>;
   onKeys: (keys: Partial<Record<Provider, boolean>>) => void;
   active: boolean;
+  compositorManagesCaptions?: boolean;
   preview: () => void;
   fail: (e: unknown) => void;
   initialTab?: string;
@@ -367,16 +369,27 @@ export function ProductSettings({
                   <output>{Math.round(s.captionOpacity * 100)}%</output>
                 </div>
               </Row>
-              <Row title="始终置顶" description="字幕窗显示在其他应用上方">
-                <button
-                  role="switch"
-                  aria-checked={s.alwaysOnTop}
-                  aria-label="字幕窗始终置顶"
-                  className={"product-switch " + (s.alwaysOnTop ? "on" : "")}
-                  onClick={() => change({ alwaysOnTop: !s.alwaysOnTop })}
-                >
-                  <i />
-                </button>
+              <Row
+                title="始终置顶"
+                description={
+                  compositorManagesCaptions
+                    ? "Wayland 窗口管理器控制字幕窗位置和置顶。"
+                    : "字幕窗显示在其他应用上方"
+                }
+              >
+                {compositorManagesCaptions ? (
+                  <span>由系统管理</span>
+                ) : (
+                  <button
+                    role="switch"
+                    aria-checked={s.alwaysOnTop}
+                    aria-label="字幕窗始终置顶"
+                    className={"product-switch " + (s.alwaysOnTop ? "on" : "")}
+                    onClick={() => change({ alwaysOnTop: !s.alwaysOnTop })}
+                  >
+                    <i />
+                  </button>
+                )}
               </Row>
             </>
           )}

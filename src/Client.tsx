@@ -65,6 +65,15 @@ type Snapshot = {
   settings: Settings;
   mode: "subtitle" | "meeting";
 };
+
+let captionWindowUsesCompositor: Promise<boolean> | undefined;
+
+function getCaptionWindowPlacement() {
+  return (captionWindowUsesCompositor ??= api<boolean>(
+    "caption_window_uses_compositor",
+  ));
+}
+
 function Dialog({
   title,
   children,
@@ -159,9 +168,6 @@ function CaptionWindow() {
   useEffect(() => {
     const subscription = listen<Snapshot>("livecap-caption-state", (event) => {
       setSnapshot(event.payload);
-      void getCurrentWindow().setAlwaysOnTop(
-        event.payload.settings.alwaysOnTop,
-      );
     });
     void subscription.then(() => emit("livecap-caption-ready"));
     return () => {
@@ -169,6 +175,20 @@ function CaptionWindow() {
     };
   }, []);
   const { settings, status } = snapshot;
+  useEffect(() => {
+    let disposed = false;
+    void getCaptionWindowPlacement()
+      .then((compositorManaged) => {
+        if (!disposed && !compositorManaged)
+          return getCurrentWindow().setAlwaysOnTop(settings.alwaysOnTop);
+      })
+      .catch(() => {
+        if (!disposed) notify("无法应用字幕窗置顶设置。");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [notify, settings.alwaysOnTop]);
   const running = ["connecting", "listening", "paused", "stopping"].includes(
     status.state,
   );
@@ -200,7 +220,9 @@ function CaptionWindow() {
             event.button === 0 &&
             !(event.target as HTMLElement).closest("button")
           )
-            void getCurrentWindow().startDragging();
+            void getCurrentWindow()
+              .startDragging()
+              .catch(() => notify("无法拖动字幕窗口。"));
         }}
       >
         <span className="caption-window-state">
@@ -268,6 +290,8 @@ function Workspace() {
   const notify = useNotify();
   const [mode, setMode] = useState<"subtitle" | "meeting">("subtitle");
   const overlayPlaced = useRef(false);
+  const [compositorManagesCaptions, setCompositorManagesCaptions] =
+    useState(false);
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const [onboardStep, setOnboardStep] = useState(0);
@@ -487,11 +511,16 @@ function Workspace() {
         mode,
       }).catch(fail);
   }, [captions, status, settings, mode]);
+  useEffect(() => {
+    if (desktop)
+      void getCaptionWindowPlacement()
+        .then(setCompositorManagesCaptions)
+        .catch(fail);
+  }, []);
   async function overlay() {
     const w = await WebviewWindow.getByLabel("captions");
     if (w) {
-      if (!overlayPlaced.current) {
-        overlayPlaced.current = true;
+      if (!overlayPlaced.current && !(await getCaptionWindowPlacement())) {
         const monitor = await currentMonitor();
         if (monitor) {
           const size = await w.outerSize();
@@ -507,6 +536,7 @@ function Workspace() {
             ),
           );
         }
+        overlayPlaced.current = true;
       }
       await w.show();
       await emit("livecap-caption-state", snapshotRef.current);
@@ -670,6 +700,7 @@ function Workspace() {
                 keys={keys}
                 onKeys={setKeys}
                 active={false}
+                compositorManagesCaptions={compositorManagesCaptions}
                 preview={() => void overlay().catch(fail)}
                 fail={fail}
               />
@@ -1041,6 +1072,7 @@ function Workspace() {
                       keys={keys}
                       onKeys={setKeys}
                       active={active}
+                      compositorManagesCaptions={compositorManagesCaptions}
                       preview={() => void overlay().catch(fail)}
                       fail={fail}
                     />

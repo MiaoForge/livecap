@@ -32,6 +32,28 @@ use storage::{Settings, Storage, Transcript};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use transcript::Provider;
 
+struct CaptionWindowPlacement {
+    compositor_managed: bool,
+}
+
+impl CaptionWindowPlacement {
+    fn detect() -> Self {
+        #[cfg(target_os = "linux")]
+        let compositor_managed = {
+            use gtk::gdk::{Display, prelude::DisplayExtManual};
+            Display::default().is_some_and(|display| display.backend().is_wayland())
+        };
+        #[cfg(not(target_os = "linux"))]
+        let compositor_managed = false;
+        Self { compositor_managed }
+    }
+}
+
+#[tauri::command]
+fn caption_window_uses_compositor(placement: State<'_, CaptionWindowPlacement>) -> bool {
+    placement.compositor_managed
+}
+
 #[tauri::command]
 fn app_update_info(app: AppHandle) -> serde_json::Value {
     serde_json::json!({ "version": app.package_info().version.to_string(), "configured": updater_configured(&app) })
@@ -475,6 +497,7 @@ pub fn run() {
         .manage(Sessions::default())
         .manage(Generation::default())
         .setup(|app| {
+            app.manage(CaptionWindowPlacement::detect());
             if updater_configured(app.handle()) {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -510,6 +533,7 @@ pub fn run() {
             _ => (),
         })
         .invoke_handler(tauri::generate_handler![
+            caption_window_uses_compositor,
             app_update_info,
             load_settings,
             save_settings,

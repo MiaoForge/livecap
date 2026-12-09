@@ -41,6 +41,12 @@ sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev 
 
 Run `npm ci` and `npm run check` from the repository root. Use `npm run tauri dev` in a desktop session or build the executable with the command above. Saving provider keys requires a running, unlocked Secret Service keyring. Opening saved sources and the data directory uses `xdg-open`.
 
+### Hyprland
+
+Under native Wayland, the compositor controls caption window placement and stacking. On Hyprland with Lua configuration, copy [the Livecap window rule](../scripts/hyprland/livecap.lua) to `~/.config/hypr/livecap.lua`, add `require("livecap")` to `hyprland.lua`, and run `hyprctl reload`. Open the separate caption window from the preview next to **Settings → Subtitle Appearance** to apply the rule.
+
+The rule floats the subtitle window near the bottom of its monitor, pins it across workspaces, and skips initial focus. Livecap's appearance settings still control the subtitle background opacity. Use Hyprland's window controls to unpin or reposition the floating window.
+
 ## Dependency maintenance
 
 The npm overrides in `package.json` keep Excalidraw 0.18.1 compatible with React 19 through Radix Tabs 1.2.1 and replace vulnerable transitive versions of nanoid, KaTeX, lodash-es, and minimatch. Keep nanoid 3 for Excalidraw and nanoid 5 for the Mermaid converter; their supported module formats differ. Revisit these overrides when upgrading the parent packages. Validate changes with a clean `npm ci`, `npm audit --registry=https://registry.npmjs.org`, `npm run check`, and a browser check of diagram rendering and export.
