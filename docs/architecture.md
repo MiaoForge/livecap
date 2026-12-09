@@ -1,6 +1,6 @@
 # Architecture
 
-Livecap uses React and TypeScript for the interface and Rust for its Windows and macOS desktop services. The frontend invokes native commands through [clientApi.ts](../src/clientApi.ts) and receives session events from Tauri.
+Livecap uses React and TypeScript for the interface and Rust for its Windows, macOS, and Linux desktop services. The frontend invokes native commands through [clientApi.ts](../src/clientApi.ts) and receives session events from Tauri.
 
 | Area                                                                          | Responsibility                                                                                                   |
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -13,13 +13,15 @@ Livecap uses React and TypeScript for the interface and Rust for its Windows and
 | [Record analysis](../src-tauri/src/record_ai.rs)                              | Builds source-linked meeting notes, timeline entries, and diagram data                                           |
 | [Knowledge preparation](../src-tauri/src/knowledge_generate.rs)               | Builds and validates source-backed terminology before saving the cache                                           |
 
-The independent caption window receives caption state from the main window. Meeting audio is written to WAV files and replayed alongside transcript segments. The application stores API keys separately through Windows Credential Manager or macOS Keychain.
+The independent caption window receives caption state from the main window. Meeting audio is written to WAV files and replayed alongside transcript segments. The application stores API keys separately through Windows Credential Manager, macOS Keychain, or Linux Secret Service.
 
 Knowledge libraries are stored independently by domain and focus, with stable IDs and an enable flag per library. Existing single-cache data migrates on database initialization. Preparation keeps the previous library until a replacement passes validation; preparing another domain preserves all other libraries. Sessions capture a combined snapshot of enabled libraries at startup. Entries are interleaved across libraries before bounded ASR keyword selection so one large domain does not consume the entire budget. Usage accounting keeps knowledge preparation separate from live sessions and distinguishes known estimates from incomplete usage.
 
 The macOS audio adapter links a Swift ScreenCaptureKit bridge at build time. A serial callback queue converts captured audio to mono PCM16 at the provider rate (16 kHz or 24 kHz). Idle periods produce silence so recording timelines retain pauses. Capture runs on a native worker; shutdown stops the stream and drains callbacks before releasing Rust state. No screen frames are registered for output. The caption window uses Tauri's macOS private API support for transparency.
 
-Microphone capture is restricted to meetings and can be disabled before startup. Windows opens a WASAPI input client alongside loopback; macOS uses AVCaptureSession with an independent converter for microphone samples. Both sources enter a shared Rust PCM mixer on one 20 ms clock. Missing input contributes silence; summation clamps PCM16 peaks without doubling duration. Source queues are bounded to 250 ms to prevent device clock drift from accumulating latency. Permission requests run on a blocking worker so system privacy dialogs do not freeze the main UI.
+The [Linux audio adapter](../src-tauri/src/audio/linux.rs) opens a native PulseAudio recording stream on the default playback device's monitor. The server converts input to mono PCM16 at the provider's sample rate. Linux closes both recording streams during a meeting pause and reopens the selected devices on resume to discard native buffering across that boundary.
+
+Microphone capture is restricted to meetings and can be disabled before startup. Windows opens a WASAPI input client alongside loopback, macOS uses AVCaptureSession with an independent converter for microphone samples, and Linux opens a second PulseAudio stream from the default input. System playback and microphone audio enter a shared Rust PCM mixer on one 20 ms clock. Missing input contributes silence. Summation clamps PCM16 peaks without doubling duration. Source queues are bounded to 250 ms to prevent device clock drift from accumulating latency. Permission requests run on a blocking worker so system privacy dialogs do not freeze the main UI.
 
 Pause/resume increments the audio feed generation. The mixer clears both source queues at a generation boundary, and the feed rejects a rendered packet if its generation is stale. This also covers a pause/resume racing between rendering and recording, so buffered microphone audio cannot be replayed when recording continues.
 

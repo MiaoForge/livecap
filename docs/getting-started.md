@@ -1,6 +1,6 @@
 # Getting started
 
-Build and launch Livecap using the [quick start](../README.md#quick-start). Complete onboarding or configure a provider later under **Settings → Connection**. Livecap stores provider API keys in Windows Credential Manager or macOS Keychain.
+Build and launch Livecap using the [quick start](../README.md#quick-start). Complete onboarding or configure a provider later under **Settings → Connection**. Livecap stores provider API keys in Windows Credential Manager, macOS Keychain, or a Secret Service keyring on Linux.
 
 ## Start a session
 
@@ -11,6 +11,8 @@ Build and launch Livecap using the [quick start](../README.md#quick-start). Comp
 5. Stop the session from the app or the caption window. Closing the caption window hides it.
 
 With microphone capture enabled, your voice and system playback are mixed into the same mono stream for transcription and meeting replay. Use headphones to reduce sound from the speakers being picked up again by the microphone. Pause discards both sources and clears pending mixed audio; continuing stays in the same record without replaying buffered audio from the pause.
+
+On Linux, Livecap records the monitor of the default playback device through PulseAudio or PipeWire's PulseAudio service. To record your voice in a meeting, set a microphone as the default input in your system audio settings. Restart the session after changing the default devices.
 
 Subtitle mode clears audio and text when the session ends and retains usage totals. Meeting mode saves audio and transcript data locally. The record view supports replay, correction, export, and source-linked notes. The OpenAI route can generate meeting notes automatically when enabled.
 

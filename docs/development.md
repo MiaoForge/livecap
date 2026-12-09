@@ -24,22 +24,24 @@ CI checks pull requests and pushes to `main` on Windows, macOS, and Ubuntu 24.04
 
 ## Linux
 
-Linux can build the Tauri desktop app for development and run the same checks as CI. System audio capture and microphone recording are currently available on Windows and macOS. On Linux, starting a live session returns an audio capture error.
+Linux can build the Tauri desktop app and run the same checks as CI. Audio capture works with PulseAudio or a running PipeWire PulseAudio service (`pipewire-pulse`).
 
 Install Node.js 24 with npm, stable Rust with Clippy and rustfmt, and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). On CachyOS or Arch Linux, install the system packages with pacman.
 
 ```sh
-sudo pacman -S --needed base-devel npm webkit2gtk-4.1 dbus xdotool openssl libayatana-appindicator librsvg xdg-utils
+sudo pacman -S --needed base-devel npm webkit2gtk-4.1 dbus libpulse xdotool openssl libayatana-appindicator librsvg xdg-utils
 ```
 
 On Ubuntu 24.04, install the development headers and libraries with apt.
 
 ```sh
 sudo apt update
-sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev libpulse-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
 ```
 
 Run `npm ci` and `npm run check` from the repository root. Use `npm run tauri dev` in a desktop session or build the executable with the command above. Saving provider keys requires a running, unlocked Secret Service keyring. Opening saved sources and the data directory uses `xdg-open`.
+
+Run `bash scripts/test-linux-audio.sh` for the native capture integration test. It uses PipeWire, WirePlumber with its `policy` profile, and the PulseAudio tools `pactl` and `pacat` to run an isolated server with virtual devices. The test generates tones locally and exercises playback capture, optional microphone mixing, pause, resume, and stop.
 
 ### Hyprland
 

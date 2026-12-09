@@ -46,7 +46,6 @@ impl AudioFeed {
         Ok(())
     }
 
-    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
     pub fn capture_state(&self) -> Result<(bool, u64), &'static str> {
         let state = self.0.lock().map_err(|_| "无法读取录音状态。")?;
         Ok((state.paused, state.generation))

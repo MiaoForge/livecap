@@ -36,7 +36,6 @@ impl Mixer {
         }
     }
 
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub fn generation(&self) -> u64 {
         self.generation
     }

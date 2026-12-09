@@ -1,6 +1,5 @@
 mod audio;
 mod audio_feed;
-#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 mod audio_mixer;
 mod credentials;
 mod knowledge;

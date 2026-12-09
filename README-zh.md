@@ -3,13 +3,13 @@
 <p align="center">
   <a href="https://github.com/MiaoForge/livecap/actions/workflows/ci.yml"><img src="https://github.com/MiaoForge/livecap/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License: GPL-3.0-only" /></a>
-  <a href="docs/development.md"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-blue" alt="Platform: Windows and macOS" /></a>
+  <a href="docs/development.md"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue" alt="Platform: Windows, macOS, and Linux" /></a>
   <a href="https://github.com/MiaoForge/livecap/releases"><img src="https://img.shields.io/github/v/release/MiaoForge/livecap?label=release" alt="Latest release" /></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="docs/README.md">文档（英文）</a></p>
 
-适用于 Windows 和 macOS 的实时双语字幕和会议记录工具。
+适用于 Windows、macOS 和 Linux 的实时双语字幕和会议记录工具。
 
 Livecap 翻译电脑正在播放的声音。看视频或参会时，可以在可移动的悬浮窗看字幕，也可以保存会议供事后回顾。
 
@@ -22,7 +22,7 @@ Livecap 翻译电脑正在播放的声音。看视频或参会时，可以在可
 - **知识空间**从公开资料整理领域术语，供后续会话复用。
 - **用量**显示字幕、会议和知识准备的预计费用。
 
-Livecap 使用你配置的 OpenAI 或 Soniox API Key，并把密钥保存在 Windows 凭据管理器或 macOS 钥匙串中。所选服务会收到当前播放设备的声音，包括其他应用和通知音。会议默认还会采集系统默认麦克风，可在开始前关闭“同时录制麦克风”。[使用指南](docs/getting-started.md)
+Livecap 使用你配置的 OpenAI 或 Soniox API Key，并通过 Windows 凭据管理器、macOS 钥匙串或 Linux Secret Service 保存密钥。所选服务会收到当前播放设备的声音，包括其他应用和通知音。会议默认还会采集系统默认麦克风，可在开始前关闭“同时录制麦克风”。[使用指南](docs/getting-started.md)
 
 ## 获取 Livecap
 
@@ -43,7 +43,7 @@ npm run tauri dev
 
 提交前运行 `npm run check`。具体命令和项目约定见[开发指南](docs/development.md)和[仓库说明](AGENTS.md)。
 
-Linux 桌面编译和测试步骤见 [Linux 开发环境](docs/development.md#linux)。实时音频采集目前仅支持 Windows 和 macOS。
+Linux 可通过 PulseAudio 或 PipeWire 的 PulseAudio 服务采集系统播放音频及麦克风。安装依赖和从源码构建的步骤见 [Linux 开发环境](docs/development.md#linux)。
 
 ## 许可证
 
