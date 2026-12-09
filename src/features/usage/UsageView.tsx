@@ -107,11 +107,9 @@ export function UsageView({ records }: { records: UsageRow[] }) {
       </div>
       <div className="usage-hero">
         <div className="usage-total">
-          <span>已统计费用 USD</span>
+          <span>预计费用 USD</span>
           <strong>{known ? money(total) : "—"}</strong>
-          <p>
-            {known} / {events.length} 条记录有费用数据
-          </p>
+          <p>{events.length} 条记录</p>
         </div>
         <div>
           <span>收音时长</span>
@@ -171,7 +169,7 @@ export function UsageView({ records }: { records: UsageRow[] }) {
             }}
           >
             <span>
-              <small>已统计费用</small>
+              <small>预计费用</small>
               <strong>{known ? money(total) : "—"}</strong>
             </span>
           </div>
@@ -199,14 +197,10 @@ export function UsageView({ records }: { records: UsageRow[] }) {
             <button onClick={() => setSelected(null)}>显示全部</button>
           )}
         </header>
-        <p id="usage-table-hint" className="usage-scroll-hint">
-          表格可左右滚动，查看完整明细。
-        </p>
         <div
           className="usage-cost-table"
           role="region"
           aria-labelledby="usage-cost-heading"
-          aria-describedby="usage-table-hint"
           tabIndex={0}
         >
           <table>
@@ -274,8 +268,7 @@ export function UsageView({ records }: { records: UsageRow[] }) {
         </div>
       </section>
       <p className="usage-footnote">
-        费用根据本地统计的用量估算，缺失数据不计为零，*
-        表示统计不完整；最终金额以服务商账单为准。知识准备统计已成功保存的任务。
+        费用为本地估算，实际金额以服务商账单为准。
       </p>
     </div>
   );

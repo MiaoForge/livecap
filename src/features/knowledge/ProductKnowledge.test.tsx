@@ -37,8 +37,8 @@ it("allows starting knowledge preparation during an active meeting", () => {
   const generate = button(html, "生成知识库");
   expect(generate).toBeDefined();
   expect(generate).not.toContain("disabled");
-  expect(html).toContain("本场会话使用启动时的知识与热词");
-  expect(html).toContain("下一场会话生效");
+  expect(html).toContain("会议进行中");
+  expect(html).toContain("下次会话生效");
 });
 
 it("allows preparing another domain and changing future knowledge use during a meeting", () => {

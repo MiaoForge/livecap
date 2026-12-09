@@ -290,7 +290,7 @@ export function ProductKnowledge({
       )}
       {active && (
         <p className="knowledge-session-notice" role="status">
-          会议进行中，也可以准备知识库。本场会话使用启动时的知识与热词，新库从下一场会话生效。
+          会议进行中，新准备的知识库将在下次会话生效。
         </p>
       )}
       {preparing ? (
@@ -360,7 +360,7 @@ export function ProductKnowledge({
                 ))}
               </div>
               <div className="preparation-footer">
-                <span>可随时取消，已发出的请求仍可能计费。</span>
+                <span>正在后台整理，可随时取消。</span>
                 <button
                   onClick={() => void api("cancel_knowledge").catch(fail)}
                 >
@@ -419,9 +419,8 @@ export function ProductKnowledge({
               <div className="setup-footer">
                 <p className="hint">
                   {broadLlvm
-                    ? "自动读取 LLVM / Clang 官方文档正文，再分批提取术语。正文会发给 OpenAI 整理，会产生模型费用，可能耗时数分钟。"
-                    : "按 4–6 个子主题检索并阅读公开资料，必要时补搜一轮。会产生多轮模型与搜索费用，可能耗时数分钟。"}
-                  结果仅保存到本机。
+                    ? "将从 LLVM / Clang 官方文档提取术语并保存到本机。"
+                    : "将按主题检索公开资料并提取术语保存到本机。"}
                 </p>
                 {hasKey ? (
                   <button

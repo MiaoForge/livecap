@@ -465,13 +465,13 @@ export function ProductSettings({
                   </button>
                 ))}
               </div>
-              <Row title="API Key" description="保存在系统安全凭据存储">
+              <Row title="API Key" description="保存在本机密钥库">
                 <span
                   className={
                     "connection-status " + (keys[s.provider] ? "connected" : "")
                   }
                 >
-                  {keys[s.provider] ? "● 已安全保存" : "○ 尚未配置"}
+                  {keys[s.provider] ? "● 已连接" : "○ 未配置"}
                 </span>
                 <button
                   className="small"
@@ -516,12 +516,12 @@ export function ProductSettings({
                   </button>
                   <small id="key-save-help" role="status">
                     {!desktop
-                      ? "请在桌面客户端中保存密钥。"
+                      ? "请在桌面客户端中保存。"
                       : working
-                        ? "正在安全保存…"
+                        ? "正在保存…"
                         : !key.trim()
-                          ? "输入 API Key 后即可保存。"
-                          : "密钥将保存到系统安全凭据存储。"}
+                          ? ""
+                          : "按回车或点击保存。"}
                   </small>
                 </form>
               )}
@@ -580,7 +580,7 @@ export function ProductSettings({
               </Row>
               <Row
                 title="会中自动摘要"
-                description="每隔约 30 秒合并新发言，更新图文摘要。使用已保存的 OpenAI 密钥，会产生额外费用。"
+                description="会议过程中定期更新核心要点与关系图"
               >
                 <button
                   type="button"
@@ -622,7 +622,7 @@ export function ProductSettings({
               </Row>
               <Row
                 title="会后自动补充术语"
-                description="OpenAI 会议在目标语言为中文时，结束后，将部分原文发给 Luna 识别候选。仅候选名称用于公开检索，查证后自动存入知识空间。会产生模型和搜索费用。"
+                description="会议结束后自动提取并查证新出现的专业术语"
               >
                 <button
                   type="button"

@@ -501,7 +501,6 @@ export function RecordView({
                 {summaryStatus?.error && (
                   <ErrorNotice message={summaryStatus.error} />
                 )}
-                <small>会将本条记录的转录文字发送至 OpenAI。</small>
               </div>
             )}
           </div>
@@ -607,12 +606,6 @@ export function RecordView({
                   >
                     {follow ? "跟随播放" : "自由阅读"}
                   </button>
-                  <small
-                    className="sentence-timing-label"
-                    title="录音按段落保存时间，句子位置根据段落时长估算。"
-                  >
-                    句子位置估算
-                  </small>
                   <select
                     aria-label="播放速度"
                     value={rate}
@@ -814,7 +807,7 @@ export function RecordView({
             >
               <input
                 aria-label="问题"
-                placeholder="提问时将原文发送至 OpenAI"
+                placeholder="向 AI 提问关于这场会议的内容…"
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
               />

@@ -3,7 +3,12 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { PhysicalPosition } from "@tauri-apps/api/dpi";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor } from "@tauri-apps/api/window";
-import { Captions as CaptionsIcon, Play, UsersRound } from "lucide-react";
+import {
+  Captions as CaptionsIcon,
+  Check,
+  Play,
+  UsersRound,
+} from "lucide-react";
 import { api, defaults, desktop } from "../../api/client";
 import type {
   Knowledge,
@@ -38,6 +43,7 @@ import type { LearnedTerm } from "../knowledge/ProductKnowledge";
 import { RecordList } from "../records/RecordList";
 import { RecordView, type SummaryStatus } from "../records/RecordView";
 import { ProductSettings, languageName } from "../settings/ProductSettings";
+import { Onboarding } from "./Onboarding";
 import { UsageView } from "../usage/UsageView";
 
 export function Workspace() {
@@ -50,7 +56,6 @@ export function Workspace() {
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
-  const [onboardStep, setOnboardStep] = useState(0);
   const [learned, setLearned] = useState<LearnedTerm[]>([]);
   const [meetingTopic, setMeetingTopic] = useState("");
   const [usageEntries, setUsageEntries] = useState<UsageEntry[]>([]);
@@ -392,155 +397,29 @@ export function Workspace() {
       fail(e);
     }
   }
-  if (ready && desktop && !failed("settings") && !settings.onboardingComplete)
+  async function saveSettings(next: Settings) {
+    try {
+      await api("save_settings", { settings: next });
+      setSettings(next);
+    } catch (e) {
+      fail(e);
+    }
+  }
+  if (ready && desktop && !failed("settings") && !settings.onboardingComplete) {
     return (
-      <div className="product-onboarding">
-        <header>
-          <span className="brand">
-            <span className="brand-icon">
-              <i />
-              <i />
-              <i />
-              <i />
-            </span>
-            livecap
-          </span>
-          <div className="onboard-dots">
-            {[0, 1, 2, 3].map((i) => (
-              <i key={i} className={i <= onboardStep ? "active" : ""} />
-            ))}
-          </div>
-          <button
-            className="ghost"
-            disabled={generating}
-            onClick={() => void finishOnboarding()}
-          >
-            稍后配置
-          </button>
-        </header>
-        <main>
-          {onboardStep === 0 ? (
-            <div className="onboard-welcome">
-              <div className="onboard-wave">
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
-              </div>
-              <span className="eyebrow">WELCOME TO LIVECAP</span>
-              <h1>
-                听懂每一句，
-                <br />
-                专注你关心的内容。
-              </h1>
-              <p>
-                从一段视频，到一场会议。
-                <br />
-                用实时字幕理解，用会议记录回顾。
-              </p>
-              <button className="primary" onClick={() => setOnboardStep(1)}>
-                开始配置 →
-              </button>
-            </div>
-          ) : onboardStep === 1 ? (
-            <>
-              <div className="onboard-heading">
-                <small>01 / 连接服务</small>
-                <h1>连接你的翻译服务</h1>
-                <p>使用自己的 API Key，密钥安全保存在本机。</p>
-              </div>
-              <ProductSettings
-                initialTab="connection"
-                settings={settings}
-                setSettings={setSettings}
-                keys={keys}
-                onKeys={setKeys}
-                active={false}
-                compositorManagesCaptions={compositorManagesCaptions}
-                preview={() => void overlay().catch(fail)}
-                fail={fail}
-              />
-            </>
-          ) : onboardStep === 2 ? (
-            <ProductKnowledge
-              key={selectedLibrary?.id ?? "empty"}
-              libraries={libraries}
-              libraryId={selectedLibrary?.id}
-              onSelectLibrary={setLibraryId}
-              onToggleLibrary={(id, enabled) => void toggleLibrary(id, enabled)}
-              cache={knowledge}
-              onCache={setKnowledge}
-              hasKey={Boolean(keys.openai)}
-              active={false}
-              fail={fail}
-              onGenerating={setGenerating}
-              openSettings={() => setOnboardStep(1)}
-              learned={learned}
-              settings={settings}
-              onSettings={setSettings}
-            />
-          ) : (
-            <div className="onboard-ready">
-              <div className="onboard-ready-icon">✓</div>
-              <h1>准备好了</h1>
-              <p>
-                {keys[settings.provider]
-                  ? "翻译服务已配置"
-                  : "你可以随时在设置中连接服务"}
-                {knowledge ? " · 领域知识已就绪" : ""}
-              </p>
-              <div className="native-mode-picker">
-                <button
-                  className={mode === "subtitle" ? "selected" : ""}
-                  aria-pressed={mode === "subtitle"}
-                  onClick={() => setMode("subtitle")}
-                >
-                  <h2>字幕翻译</h2>
-                  <p>视频与电影，轻松听懂</p>
-                  <small>不保存音频和文字</small>
-                </button>
-                <button
-                  className={mode === "meeting" ? "selected" : ""}
-                  aria-pressed={mode === "meeting"}
-                  onClick={() => setMode("meeting")}
-                >
-                  <h2>会议翻译</h2>
-                  <p>讨论与协作，完整回顾</p>
-                  <small>自动保存录音与记录</small>
-                </button>
-              </div>
-              <button
-                className="primary"
-                onClick={() => void finishOnboarding()}
-              >
-                进入工作空间 →
-              </button>
-            </div>
-          )}
-          {onboardStep > 0 && onboardStep < 3 && (
-            <div className="onboard-navigation">
-              <button
-                className="ghost"
-                disabled={generating}
-                onClick={() => setOnboardStep(onboardStep - 1)}
-              >
-                ← 返回
-              </button>
-              <button
-                className="primary"
-                disabled={
-                  generating || (onboardStep === 1 && !keys[settings.provider])
-                }
-                onClick={() => setOnboardStep(onboardStep + 1)}
-              >
-                {onboardStep === 2 && !knowledge ? "稍后准备知识库" : "继续 →"}
-              </button>
-            </div>
-          )}
-        </main>
-      </div>
+      <Onboarding
+        settings={settings}
+        keys={keys}
+        mode={mode}
+        onModeChange={setMode}
+        onSaveSettings={saveSettings}
+        onKeysChange={setKeys}
+        onFinish={finishOnboarding}
+      />
     );
+  }
+  const providerLabel = settings.provider === "openai" ? "OpenAI" : "Soniox";
+  const providerConnected = Boolean(keys[settings.provider]);
   return (
     <>
       <aside className="sidebar">
@@ -558,15 +437,8 @@ export function Workspace() {
             <i />
             <i />
           </span>
-          livecap
+          Livecap
         </a>
-        <div className="workspace">
-          <span className="avatar">L</span>
-          <span>
-            我的工作空间<small>本地空间</small>
-          </span>
-        </div>
-        <div className="nav-label">工作空间</div>
         <WorkspaceNavigation
           page={page}
           active={active}
@@ -574,6 +446,12 @@ export function Workspace() {
           recordCount={records.length}
           onNavigate={nav}
         />
+        <div className="sidebar-status">
+          <i className={providerConnected ? "connected" : ""} />
+          <span>
+            {providerConnected ? `${providerLabel} 已连接` : "未连接服务"}
+          </span>
+        </div>
       </aside>
       <div className={page === "usage" ? "shell usage-shell" : "shell"}>
         <main
@@ -607,10 +485,17 @@ export function Workspace() {
             <>
               {page === "home" && (
                 <>
-                  <h1>听懂，然后留下收获。</h1>
-                  <p className="subtitle">
-                    播放会议或视频，实时查看字幕。按场景选择字幕翻译或会议翻译。
-                  </p>
+                  <header className="home-hero-head">
+                    <h1>听懂，然后留下收获。</h1>
+                    <button
+                      type="button"
+                      className="home-route-chip"
+                      onClick={() => nav("settings")}
+                    >
+                      自动识别 → {languageName(settings.targetLanguage)} ·{" "}
+                      {providerLabel}
+                    </button>
+                  </header>
                   <div className="native-mode-picker">
                     <button
                       disabled={active}
@@ -618,12 +503,18 @@ export function Workspace() {
                       aria-pressed={mode === "subtitle"}
                       onClick={() => setMode("subtitle")}
                     >
-                      <span className="mode-icon">
-                        <CaptionsIcon />
-                      </span>
+                      <div className="mode-card-top">
+                        <span className="mode-icon">
+                          <CaptionsIcon />
+                        </span>
+                        {mode === "subtitle" && (
+                          <span className="mode-check" aria-hidden="true">
+                            <Check size={12} />
+                          </span>
+                        )}
+                      </div>
                       <h2>字幕翻译</h2>
-                      <p>看电影、视频和直播</p>
-                      <small>实时双语字幕 · 不保存音频和文字</small>
+                      <p>看视频、直播或外语课程，悬浮窗实时双语显示</p>
                     </button>
                     <button
                       disabled={active}
@@ -631,26 +522,38 @@ export function Workspace() {
                       aria-pressed={mode === "meeting"}
                       onClick={() => setMode("meeting")}
                     >
-                      <span className="mode-icon">
-                        <UsersRound />
-                      </span>
+                      <div className="mode-card-top">
+                        <span className="mode-icon">
+                          <UsersRound />
+                        </span>
+                        {mode === "meeting" && (
+                          <span className="mode-check" aria-hidden="true">
+                            <Check size={12} />
+                          </span>
+                        )}
+                      </div>
                       <h2>会议翻译</h2>
-                      <p>会议、访谈和讨论</p>
-                      <small>实时字幕 · 自动录音 · 纪要与回顾</small>
+                      <p>同步录音与双语转录，会后自动生成纪要与时间线</p>
                     </button>
                   </div>
                   <section className="native-start">
-                    <div>
-                      <h2>
-                        {mode === "subtitle"
-                          ? "字幕翻译 · 系统音频"
-                          : "会议翻译"}
-                      </h2>
-                      <p>
-                        自动识别 → {languageName(settings.targetLanguage)} ·{" "}
-                        {settings.provider === "openai" ? "OpenAI" : "Soniox"}
-                      </p>
-                    </div>
+                    <span className="launch-mode-pill">
+                      当前：{mode === "subtitle" ? "字幕翻译" : "会议翻译"}
+                    </span>
+                    {mode === "meeting" ? (
+                      <input
+                        className="launch-topic-input"
+                        maxLength={160}
+                        value={meetingTopic}
+                        disabled={active}
+                        onChange={(e) => setMeetingTopic(e.target.value)}
+                        placeholder="添加会议主题或关键词（可选）…"
+                      />
+                    ) : (
+                      <span className="launch-hint">
+                        捕获当前系统播放音频，悬浮窗实时展示
+                      </span>
+                    )}
                     <button
                       className="primary"
                       disabled={
@@ -677,7 +580,7 @@ export function Workspace() {
                         "查看当前会话"
                       ) : keys[settings.provider] ? (
                         <>
-                          <Play />
+                          <Play size={14} />
                           {mode === "subtitle" ? "开始字幕" : "开始会议"}
                         </>
                       ) : (
@@ -686,38 +589,38 @@ export function Workspace() {
                     </button>
                     <small id="session-action-help" role="status">
                       {failed("settings")
-                        ? "配置加载失败，请重新启动应用重试。"
+                        ? "配置加载失败，请重启应用。"
                         : failed(
                               settings.provider === "openai"
                                 ? "openaiKey"
                                 : "sonioxKey",
                             )
-                          ? "凭据状态加载失败，请重新启动应用重试。"
+                          ? "密钥状态加载失败，请重启应用。"
                           : !ready
-                            ? "正在读取本地配置…"
+                            ? "正在加载…"
                             : busy
-                              ? "正在处理会话，请稍候…"
+                              ? "正在连接…"
                               : !desktop
-                                ? "录音和实时字幕需在桌面客户端中使用。"
+                                ? "请在桌面客户端中启动。"
                                 : ""}
                     </small>
                   </section>
-                  {mode === "meeting" && (
-                    <>
+                  {records.length > 0 && (
+                    <section className="home-recent">
                       <div className="heading-row">
-                        <h2>最近会议</h2>
+                        <h2>最近记录</h2>
                         <button
                           className="ghost"
                           onClick={() => nav("records")}
                         >
-                          查看全部 →
+                          查看全部
                         </button>
                       </div>
                       {failed("records") ? (
-                        <p role="alert">记录加载失败，请重新启动应用重试。</p>
+                        <p role="alert">记录加载失败，请重启应用。</p>
                       ) : (
                         <RecordList
-                          records={records.slice(0, 5)}
+                          records={records.slice(0, 3)}
                           open={openRecord}
                           onDelete={requestDeleteRecord}
                           onStart={() => {
@@ -726,7 +629,7 @@ export function Workspace() {
                           }}
                         />
                       )}
-                    </>
+                    </section>
                   )}
                   {!knowledge && (
                     <section className="native-start native-knowledge-start">
@@ -874,10 +777,7 @@ export function Workspace() {
             if (!deletingRecord) setDeleteRecord(null);
           }}
         >
-          <p>
-            确定删除「{deleteRecord.title}
-            」吗？录音、原文、译文和纪要将永久删除，无法恢复。用量统计会保留。
-          </p>
+          <p>确定删除「{deleteRecord.title}」吗？删除后无法恢复。</p>
           <div className="dialog-actions">
             <button
               disabled={deletingRecord}
@@ -902,37 +802,10 @@ export function Workspace() {
         >
           <p>
             {mode === "meeting" && settings.meetingMicrophone
-              ? "系统声音和麦克风声音会发送至"
-              : "当前播放设备的声音会发送至"}{" "}
-            {settings.provider === "openai"
-              ? "OpenAI，转录文字由 Luna 翻译"
-              : "Soniox"}
-            。
-            {mode === "meeting"
-              ? "录音和字幕将自动保存到本机。"
-              : "本次不保存音频和文字。"}
-          </p>
-          <p>
-            {mode === "meeting" ? "请确保会议参与者知悉录音。" : ""}
-            {mode === "meeting" &&
-            (settings.provider === "openai" || keys.openai)
-              ? ` 归档后，原文将发送给 OpenAI 生成${settings.autoGenerateMeetingNotes ? "标题、纪要和关键时间线" : "标题和关键时间线"}，会产生模型费用。`
-              : ""}
-            {mode === "meeting" &&
-            settings.autoLearnMeetingTerms &&
-            settings.provider === "openai" &&
-            settings.targetLanguage === "zh"
-              ? " 会后会自动查证并补充术语。"
-              : ""}
-            {mode === "meeting" &&
-            settings.liveMeetingSummary &&
-            (settings.provider === "openai" || keys.openai)
-              ? " 会中已确认的原文还会定期发送给 OpenAI，自动更新图文摘要，产生额外费用。"
-              : ""}
-            采集包含同设备上的通知与其他声音。
-            {mode === "meeting" &&
-              settings.meetingMicrophone &&
-              "为减少扬声器声音被麦克风重复拾取，建议佩戴耳机。"}
+              ? `将采集系统音频与麦克风并发送至 ${providerLabel}，结束后自动保存录音与纪要。`
+              : mode === "meeting"
+                ? `将采集系统音频并发送至 ${providerLabel}，结束后自动保存录音与纪要。`
+                : `将采集系统音频并发送至 ${providerLabel} 进行实时翻译，结束后不保存记录。`}
           </p>
           {mode === "meeting" && (
             <label className="edit-label">
@@ -943,7 +816,6 @@ export function Workspace() {
                 onChange={(e) => setMeetingTopic(e.target.value)}
                 placeholder="例如 Clang 前端、AST 与语义分析"
               />
-              <small>用来优先选取本场会议的专业热词。</small>
             </label>
           )}
           <div className="dialog-actions">

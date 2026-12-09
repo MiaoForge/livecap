@@ -25,9 +25,9 @@ export function RecordList({
               <div className="document-info">
                 <div className="document-title">
                   <strong>{r.title}</strong>
-                  <span className="document-status">
-                    {r.status === "partial" ? "部分记录" : "已保存"}
-                  </span>
+                  {r.status === "partial" && (
+                    <span className="document-status">部分记录</span>
+                  )}
                 </div>
                 <small>
                   {date(r.createdAt)} · {time(r.durationMs)} ·{" "}
