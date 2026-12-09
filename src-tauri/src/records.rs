@@ -545,13 +545,13 @@ mod tests {
         };
         assert!(empty_title.validate().is_err());
 
-        let mut control_title = RecordPatch {
-            title: Some("Line1\nLine2".into()),
+        let mut edits_without_text = RecordPatch {
+            title: None,
             notes: None,
             transcript_text: None,
-            segment_edits: None,
+            segment_edits: Some(std::collections::BTreeMap::new()),
         };
-        assert!(control_title.validate().is_err());
+        assert!(edits_without_text.validate().is_err());
 
         let mut oversized_title = RecordPatch {
             title: Some("a".repeat(121)),

@@ -498,7 +498,7 @@ fn existing_knowledge_is_filtered_on_read_without_changing_stored_data_or_usage(
     let stored: String = storage
         .connection()
         .unwrap()
-        .query_row("SELECT data FROM knowledge_cache WHERE id=1", [], |row| {
+        .query_row("SELECT data FROM knowledge_libraries LIMIT 1", [], |row| {
             row.get(0)
         })
         .unwrap();
@@ -580,11 +580,20 @@ fn invalid_or_cancelled_replacement_preserves_current_cache() {
 
 #[test]
 fn knowledge_usage_backfills_once_and_survives_cache_replacement_and_clear() {
-    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE knowledge_cache (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);",
+        )
+        .unwrap();
     let mut old = sample_cache(&["AST"]);
     old.updated_at = "2026-11-06T00:00:00.000Z".into();
-    write_knowledge(&storage.connection().unwrap(), &old).unwrap();
-    let connection = storage.0.into_inner().unwrap();
+    connection
+        .execute(
+            "INSERT INTO knowledge_cache (id, data) VALUES (1, ?1)",
+            [serde_json::to_string(&old).unwrap()],
+        )
+        .unwrap();
     let storage = Storage::initialize(connection).unwrap();
     let storage = Storage::initialize(storage.0.into_inner().unwrap()).unwrap();
     assert_eq!(storage.list_knowledge_usage().unwrap().len(), 1);
