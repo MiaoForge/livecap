@@ -8,10 +8,10 @@ use crate::{
     session,
     storage::{KnowledgeUsageEntry, Storage},
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
-pub fn delete_record(
+pub async fn delete_record(
     storage: State<'_, Storage>,
     directory: State<'_, RecordingsDirectory>,
     id: i64,
@@ -20,42 +20,48 @@ pub fn delete_record(
 }
 
 #[tauri::command]
-pub fn list_records(
+pub async fn list_records(
     storage: State<'_, Storage>,
 ) -> Result<Vec<RecordSummary>, String> {
     storage.list_records()
 }
 
 #[tauri::command]
-pub fn list_knowledge_usage(
+pub async fn list_knowledge_usage(
     storage: State<'_, Storage>,
 ) -> Result<Vec<KnowledgeUsageEntry>, String> {
     storage.list_knowledge_usage()
 }
 
 #[tauri::command]
-pub fn list_usage(
+pub async fn list_usage(
     storage: State<'_, Storage>,
 ) -> Result<Vec<UsageEntry>, String> {
     storage.list_usage()
 }
 
 #[tauri::command]
-pub fn storage_info(
-    directory: State<'_, RecordingsDirectory>,
-) -> Result<StorageInfo, String> {
-    directory.info()
+pub async fn storage_info(app: AppHandle) -> Result<StorageInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<RecordingsDirectory>().info()
+    })
+    .await
+    .map_err(|_| "无法读取存储信息。".to_string())?
 }
 
 #[tauri::command]
-pub fn open_storage_folder(
-    directory: State<'_, RecordingsDirectory>,
-) -> Result<(), String> {
-    open_shell_item(directory.data_directory()?.as_os_str())
+pub async fn open_storage_folder(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let directory = app.state::<RecordingsDirectory>();
+        let dir = directory.data_directory()?;
+        open_shell_item(dir.as_os_str())
+    })
+    .await
+    .map_err(|_| "无法打开存储目录。".to_string())?
 }
 
 #[tauri::command]
-pub fn get_record(
+pub async fn get_record(
     storage: State<'_, Storage>,
     id: i64,
 ) -> Result<RecordDetail, String> {
@@ -63,7 +69,7 @@ pub fn get_record(
 }
 
 #[tauri::command]
-pub fn update_record(
+pub async fn update_record(
     storage: State<'_, Storage>,
     id: i64,
     patch: RecordPatch,
@@ -72,15 +78,19 @@ pub fn update_record(
 }
 
 #[tauri::command]
-pub fn read_record_audio(
-    storage: State<'_, Storage>,
-    directory: State<'_, RecordingsDirectory>,
+pub async fn read_record_audio(
+    app: AppHandle,
     id: i64,
     offset: u64,
     length: usize,
 ) -> Result<AudioChunk, String> {
-    let name = storage.record_audio_file(id)?;
-    records::read_audio(&directory.0, &name, offset, length)
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = app.state::<Storage>().record_audio_file(id)?;
+        let directory = &app.state::<RecordingsDirectory>().0;
+        records::read_audio(directory, &name, offset, length)
+    })
+    .await
+    .map_err(|_| "无法读取录音文件。".to_string())?
 }
 
 #[tauri::command]

@@ -73,6 +73,7 @@ export function ProductKnowledge({
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
     [generating, setGenerating] = useState(false),
+    [cancelling, setCancelling] = useState(false),
     [working, setWorking] = useState(false);
   const [showTerms, setShowTerms] = useState(false),
     [termPage, setTermPage] = useState(0);
@@ -157,6 +158,7 @@ export function ProductKnowledge({
     let unlisten: (() => void) | undefined;
     setResult(null);
     setProgress(initialProgress);
+    setCancelling(false);
     setGenerating(true);
     onGenerating(true);
     try {
@@ -199,6 +201,7 @@ export function ProductKnowledge({
       });
     } finally {
       unlisten?.();
+      setCancelling(false);
       setGenerating(false);
       onGenerating(false);
     }
@@ -362,9 +365,16 @@ export function ProductKnowledge({
               <div className="preparation-footer">
                 <span>正在后台整理，可随时取消。</span>
                 <button
-                  onClick={() => void api("cancel_knowledge").catch(fail)}
+                  disabled={cancelling}
+                  onClick={() => {
+                    setCancelling(true);
+                    void api("cancel_knowledge").catch((error) => {
+                      setCancelling(false);
+                      fail(error);
+                    });
+                  }}
                 >
-                  取消生成
+                  {cancelling ? "正在取消…" : "取消生成"}
                 </button>
               </div>
             </div>

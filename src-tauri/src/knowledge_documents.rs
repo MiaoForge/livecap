@@ -1,8 +1,16 @@
 use reqwest::Client;
 use scraper::{ElementRef, Html, Selector};
+use std::sync::LazyLock;
 
 const MAX_DOCUMENT_BYTES: usize = 5 * 1024 * 1024;
 const BATCH_BYTES: usize = 36_000;
+
+static MAIN_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("[role=main], main").unwrap());
+static ROLE_MAIN_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("[role=main]").unwrap());
+static TITLE_SELECTOR: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("h1").unwrap());
 
 pub async fn read(
     client: &Client,
@@ -24,37 +32,56 @@ pub async fn read(
         }
         body.extend_from_slice(&chunk);
     }
-    let html = std::str::from_utf8(&body).map_err(|_| fail())?;
-    parse(html).ok_or_else(fail)
+    let html = String::from_utf8(body).map_err(|_| fail())?;
+    tokio::task::spawn_blocking(move || parse(&html))
+        .await
+        .map_err(|_| fail())?
+        .ok_or_else(fail)
+}
+
+fn is_block_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "h1" | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "p"
+            | "dt"
+            | "pre"
+            | "li"
+            | "th"
+            | "td"
+    )
+}
+
+fn collect_blocks<'a>(root: ElementRef<'a>) -> Vec<ElementRef<'a>> {
+    let mut blocks = Vec::new();
+    let mut stack: Vec<ElementRef<'a>> = root.child_elements().collect();
+    stack.reverse();
+    while let Some(element) = stack.pop() {
+        if is_block_tag(element.value().name()) {
+            blocks.push(element);
+            continue;
+        }
+        let start = stack.len();
+        stack.extend(element.child_elements());
+        stack[start..].reverse();
+    }
+    blocks
 }
 
 fn parse(html: &str) -> Option<(String, Vec<String>)> {
     let document = Html::parse_document(html);
-    let main = Selector::parse("[role=main], main").unwrap();
-    let blocks =
-        Selector::parse("h1,h2,h3,h4,h5,h6,p,dt,pre,li,th,td").unwrap();
-    let main = document.select(&main).next()?;
-    let main = main
-        .select(&Selector::parse("[role=main]").unwrap())
-        .next()
-        .unwrap_or(main);
-    let title = Selector::parse("h1").unwrap();
-    let title = main.select(&title).next().map(clean_text)?;
+    let main = document.select(&MAIN_SELECTOR).next()?;
+    let main = main.select(&ROLE_MAIN_SELECTOR).next().unwrap_or(main);
+    let title = main.select(&TITLE_SELECTOR).next().map(clean_text)?;
     let mut batches = Vec::new();
     let mut batch = String::new();
     let mut heading = String::new();
 
-    for block in main.select(&blocks) {
-        if block
-            .ancestors()
-            .take_while(|node| node.id() != main.id())
-            .any(|node| {
-                ElementRef::wrap(node)
-                    .is_some_and(|parent| blocks.matches(&parent))
-            })
-        {
-            continue;
-        }
+    for block in collect_blocks(main) {
         let text = clean_text(block);
         if text.is_empty() {
             continue;

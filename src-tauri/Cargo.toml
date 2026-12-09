@@ -48,6 +48,12 @@ keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
 pulse = { package = "libpulse-binding", version = "2.30.1" }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.dev.package.scraper]
+opt-level = 2
+
+[profile.dev.package.html5ever]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true

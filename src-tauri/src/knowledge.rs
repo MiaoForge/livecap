@@ -636,6 +636,16 @@ impl Generation {
         }
         operation()
     }
+    pub fn commit_active<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self.0.lock().map_err(|_| INVALID_CACHE)?;
+        if !state.as_ref().is_some_and(Option::is_some) {
+            return Err(CANCELLED.into());
+        }
+        operation()
+    }
 }
 
 impl Ticket<'_> {
@@ -654,11 +664,7 @@ impl Ticket<'_> {
         &self,
         operation: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
-        let state = self.generation.0.lock().map_err(|_| INVALID_CACHE)?;
-        if !state.as_ref().is_some_and(Option::is_some) {
-            return Err(CANCELLED.into());
-        }
-        operation()
+        self.generation.commit_active(operation)
     }
 }
 

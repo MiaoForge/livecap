@@ -57,7 +57,7 @@ pub async fn start_session(
 }
 
 #[tauri::command]
-pub fn set_meeting_paused(
+pub async fn set_meeting_paused(
     app: AppHandle,
     sessions: State<'_, Sessions>,
     paused: bool,
@@ -66,12 +66,16 @@ pub fn set_meeting_paused(
 }
 
 #[tauri::command]
-pub fn stop_session(app: AppHandle, sessions: State<'_, Sessions>) {
+pub async fn stop_session(
+    app: AppHandle,
+    sessions: State<'_, Sessions>,
+) -> Result<(), String> {
     sessions.stop(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn dismiss_learned_term(
+pub async fn dismiss_learned_term(
     sessions: State<'_, Sessions>,
     session_id: String,
     term: String,

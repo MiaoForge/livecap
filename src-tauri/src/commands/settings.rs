@@ -4,15 +4,17 @@ use crate::{
     storage::{Settings, Storage},
     transcript::Provider,
 };
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
-pub fn load_settings(storage: State<'_, Storage>) -> Result<Settings, String> {
+pub async fn load_settings(
+    storage: State<'_, Storage>,
+) -> Result<Settings, String> {
     storage.load_settings()
 }
 
 #[tauri::command]
-pub fn save_settings(
+pub async fn save_settings(
     storage: State<'_, Storage>,
     settings: Settings,
 ) -> Result<(), String> {
@@ -20,28 +22,42 @@ pub fn save_settings(
 }
 
 #[tauri::command]
-pub fn has_api_key(
-    credentials: State<'_, Credentials>,
+pub async fn has_api_key(
+    app: AppHandle,
     provider: Provider,
 ) -> Result<bool, String> {
-    credentials.get(provider).map(|key| key.is_some())
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Credentials>()
+            .get(provider)
+            .map(|key| key.is_some())
+    })
+    .await
+    .map_err(|_| "无法读取密钥状态。".to_string())?
 }
 
 #[tauri::command]
-pub fn save_api_key(
-    credentials: State<'_, Credentials>,
+pub async fn save_api_key(
+    app: AppHandle,
     provider: Provider,
     key: String,
 ) -> Result<(), String> {
-    let key = key.trim();
-    session::authorization(key)?;
-    credentials.save(provider, key)
+    let key = key.trim().to_owned();
+    session::authorization(&key)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Credentials>().save(provider, &key)
+    })
+    .await
+    .map_err(|_| "无法保存密钥。".to_string())?
 }
 
 #[tauri::command]
-pub fn delete_api_key(
-    credentials: State<'_, Credentials>,
+pub async fn delete_api_key(
+    app: AppHandle,
     provider: Provider,
 ) -> Result<(), String> {
-    credentials.delete(provider)
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Credentials>().delete(provider)
+    })
+    .await
+    .map_err(|_| "无法删除密钥。".to_string())?
 }

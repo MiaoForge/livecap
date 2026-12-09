@@ -1021,7 +1021,7 @@ async fn generate_llvm_documents(
             });
         reads.push(future);
     }
-    let mut reads = stream::iter(reads).buffered(4);
+    let mut reads = stream::iter(reads).buffered(2);
     let mut jobs = Vec::new();
     let mut sources = Vec::new();
     let mut read_done = 0;

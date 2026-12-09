@@ -8,17 +8,17 @@ use crate::{
     storage::Storage,
     transcript::Provider,
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
-pub fn load_knowledge(
+pub async fn load_knowledge(
     storage: State<'_, Storage>,
 ) -> Result<Option<KnowledgeCache>, String> {
     storage.load_knowledge()
 }
 
 #[tauri::command]
-pub fn list_knowledge_libraries(
+pub async fn list_knowledge_libraries(
     storage: State<'_, Storage>,
 ) -> Result<Vec<KnowledgeLibrary>, String> {
     storage.list_knowledge_libraries()
@@ -27,8 +27,6 @@ pub fn list_knowledge_libraries(
 #[tauri::command]
 pub async fn generate_knowledge(
     app: AppHandle,
-    storage: State<'_, Storage>,
-    credentials: State<'_, Credentials>,
     generation: State<'_, Generation>,
     mut request: KnowledgeRequest,
     consent: bool,
@@ -40,9 +38,13 @@ pub async fn generate_knowledge(
     }
     request.validate()?;
     let mut ticket = generation.begin()?;
-    let key = credentials
-        .get(Provider::Openai)?
-        .ok_or("请先保存 OpenAI API Key。")?;
+    let key_app = app.clone();
+    let key = tauri::async_runtime::spawn_blocking(move || {
+        key_app.state::<Credentials>().get(Provider::Openai)
+    })
+    .await
+    .map_err(|_| "无法读取 OpenAI API Key。")??
+    .ok_or("请先保存 OpenAI API Key。")?;
     let authorization = session::authorization(&key)?;
     drop(key);
     let mut cache = ticket
@@ -61,18 +63,29 @@ pub async fn generate_knowledge(
         "knowledge-progress",
         knowledge_generate::KnowledgeProgress::new("saving", None, 0, 1),
     );
-    let saved = ticket.commit(|| storage.replace_knowledge(cache))?;
+    let save_app = app.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        save_app.state::<Generation>().commit_active(|| {
+            save_app.state::<Storage>().replace_knowledge(cache)
+        })
+    })
+    .await
+    .map_err(|_| "无法写入本地知识库。")??;
+    drop(ticket);
     let _ = app.emit("usage-updated", ());
     Ok(saved)
 }
 
 #[tauri::command]
-pub fn cancel_knowledge(generation: State<'_, Generation>) {
+pub async fn cancel_knowledge(
+    generation: State<'_, Generation>,
+) -> Result<(), String> {
     generation.cancel();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn set_knowledge_enabled(
+pub async fn set_knowledge_enabled(
     storage: State<'_, Storage>,
     generation: State<'_, Generation>,
     enabled: bool,
@@ -89,7 +102,7 @@ pub fn set_knowledge_enabled(
 }
 
 #[tauri::command]
-pub fn remove_knowledge_entry(
+pub async fn remove_knowledge_entry(
     storage: State<'_, Storage>,
     generation: State<'_, Generation>,
     term: String,
@@ -106,7 +119,7 @@ pub fn remove_knowledge_entry(
 }
 
 #[tauri::command]
-pub fn clear_knowledge(
+pub async fn clear_knowledge(
     storage: State<'_, Storage>,
     generation: State<'_, Generation>,
 ) -> Result<(), String> {
@@ -114,7 +127,7 @@ pub fn clear_knowledge(
 }
 
 #[tauri::command]
-pub fn open_knowledge_source(
+pub async fn open_knowledge_source(
     storage: State<'_, Storage>,
     url: String,
 ) -> Result<(), String> {
@@ -122,6 +135,11 @@ pub fn open_knowledge_source(
     let url = libraries
         .iter()
         .find_map(|library| library.cache.source_url(&url))
-        .ok_or("来源链接不在已保存的知识库中。")?;
-    open_shell_item(std::ffi::OsStr::new(url.as_str()))
+        .ok_or("来源链接不在已保存的知识库中。")?
+        .to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        open_shell_item(std::ffi::OsStr::new(url.as_str()))
+    })
+    .await
+    .map_err(|_| "无法打开来源链接。".to_string())?
 }
