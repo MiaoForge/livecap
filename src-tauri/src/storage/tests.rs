@@ -747,3 +747,65 @@ fn settings_and_explicit_transcript_storage() {
     storage.delete_transcript(id).unwrap();
     assert!(storage.list_transcripts().unwrap().is_empty());
 }
+
+#[test]
+fn settings_validation_rejects_out_of_range_values() {
+    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let bad_opacity = Settings {
+        caption_opacity: 0.4,
+        ..Settings::default()
+    };
+    assert!(storage.save_settings(bad_opacity).is_err());
+
+    let bad_font = Settings {
+        font_size: 40,
+        ..Settings::default()
+    };
+    assert!(storage.save_settings(bad_font).is_err());
+
+    let bad_model = Settings {
+        model: "   ".into(),
+        ..Settings::default()
+    };
+    assert!(storage.save_settings(bad_model).is_err());
+
+    let bad_openai_term = Settings {
+        provider: Provider::Openai,
+        terms: vec!["<script>".into()],
+        ..Settings::default()
+    };
+    assert!(storage.save_settings(bad_openai_term).is_err());
+}
+
+#[test]
+fn toggling_one_knowledge_library_does_not_overwrite_latest_library() {
+    let storage = Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let mut first = sample_cache(&["LLVM"]);
+    first.domain = "编译器".into();
+    first.focus = "LLVM".into();
+    storage.replace_knowledge(first).unwrap();
+
+    let mut second = sample_cache(&["CUDA"]);
+    second.domain = "GPU".into();
+    second.focus = "CUDA".into();
+    storage.replace_knowledge(second).unwrap();
+
+    let libs = storage.list_knowledge_libraries().unwrap();
+    let llvm_lib = libs
+        .iter()
+        .find(|lib| lib.cache.domain == "编译器")
+        .unwrap();
+    storage.edit_knowledge_library(&llvm_lib.id, false).unwrap();
+
+    let updated = storage.list_knowledge_libraries().unwrap();
+    let gpu = updated
+        .iter()
+        .find(|lib| lib.cache.domain == "GPU")
+        .unwrap();
+    let llvm = updated
+        .iter()
+        .find(|lib| lib.cache.domain == "编译器")
+        .unwrap();
+    assert!(gpu.cache.enabled);
+    assert!(!llvm.cache.enabled);
+}

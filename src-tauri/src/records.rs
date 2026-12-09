@@ -525,4 +525,40 @@ mod tests {
         assert_eq!(events[1].tokens[0].text, "final translation");
         assert_eq!(error.as_deref(), Some("some failure"));
     }
+
+    #[test]
+    fn record_patch_validation_enforces_bounds_and_sanitizes_title() {
+        let mut valid = RecordPatch {
+            title: Some("  Weekly Sync  ".into()),
+            notes: Some("Summary".into()),
+            transcript_text: None,
+            segment_edits: None,
+        };
+        valid.validate().unwrap();
+        assert_eq!(valid.title.as_deref(), Some("Weekly Sync"));
+
+        let mut empty_title = RecordPatch {
+            title: Some("   ".into()),
+            notes: None,
+            transcript_text: None,
+            segment_edits: None,
+        };
+        assert!(empty_title.validate().is_err());
+
+        let mut control_title = RecordPatch {
+            title: Some("Line1\nLine2".into()),
+            notes: None,
+            transcript_text: None,
+            segment_edits: None,
+        };
+        assert!(control_title.validate().is_err());
+
+        let mut oversized_title = RecordPatch {
+            title: Some("a".repeat(121)),
+            notes: None,
+            transcript_text: None,
+            segment_edits: None,
+        };
+        assert!(oversized_title.validate().is_err());
+    }
 }

@@ -511,4 +511,39 @@ mod tests {
         assert!(response_text(&response("没有引用"), 1).is_err());
         assert!(response_text(&response(NO_EVIDENCE), 1).is_ok());
     }
+
+    #[test]
+    fn parse_summary_clamps_long_fields_and_drops_invalid_diagram_instead_of_failing() {
+        let input = Input::from_excerpts(&[("LLVM IR passes".into(), Some(1_000))], false).unwrap();
+        let long_title = "T".repeat(150);
+        let payload = json!({
+            "title": long_title,
+            "notes": "## 结论\n- 优化通过 [S1]",
+            "timeline": [{
+                "sourceId": 1,
+                "title": "A".repeat(140),
+                "summary": "B".repeat(900),
+                "details": ["C".repeat(450), "D", "E", "F"]
+            }],
+            "diagram": {
+                "nodes": [{"id": "n1", "label": "Only One Node", "sourceId": 1}],
+                "edges": []
+            }
+        });
+        let body = json!({
+            "status": "completed",
+            "output": [{
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": payload.to_string()}]
+            }]
+        });
+        let parsed = parse_summary(&body, &input, true).unwrap();
+        assert_eq!(parsed.title.chars().count(), 120);
+        assert_eq!(parsed.timeline[0].title.chars().count(), 120);
+        assert_eq!(parsed.timeline[0].summary.chars().count(), 800);
+        assert_eq!(parsed.timeline[0].details.len(), 3);
+        assert_eq!(parsed.timeline[0].details[0].chars().count(), 400);
+        assert!(parsed.diagram.is_none());
+    }
 }
