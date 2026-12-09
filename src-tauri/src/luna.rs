@@ -1,14 +1,12 @@
 use crate::{
     knowledge::{KnowledgeCache, KnowledgeHint},
     language::Language,
+    openai_responses::{self, HttpErrors, LUNA_MODEL},
     terms::SessionTerms,
     transcript::{Provider, StreamEvent, TranscriptEvent, TranscriptToken, TranslationStatus},
     usage::Tokens,
 };
-use reqwest::{
-    Client,
-    header::{AUTHORIZATION, HeaderValue},
-};
+use reqwest::{Client, header::HeaderValue};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -22,8 +20,6 @@ use tokio::{
     time::{Instant, sleep_until, timeout},
 };
 
-pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
-const MODEL: &str = "gpt-6-luna";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(12);
 const DRAFT_INTERVAL: Duration = Duration::from_millis(1500);
@@ -249,10 +245,7 @@ impl Worker {
         target_language: Language,
         emit: impl Fn(StreamEvent) + Send + 'static,
     ) -> Result<Self, String> {
-        let client = Client::builder()
-            .timeout(REQUEST_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
+        let client = openai_responses::build_client(REQUEST_TIMEOUT)
             .map_err(|_| "无法初始化 OpenAI 文本翻译。")?;
         let endpoint = endpoint.to_owned();
         let schedule = Arc::new(Schedule::default());
@@ -394,59 +387,41 @@ fn translation_input(
     })
 }
 
+const TRANSLATION_ERRORS: HttpErrors = HttpErrors {
+    network: FAILED,
+    unauthorized: "OpenAI 拒绝了文本翻译请求，请检查 API Key 和模型权限。",
+    rate_limited: "GPT-6 Luna 翻译请求超限，原文已保留。",
+    other: FAILED,
+};
+
 async fn translate(
     client: &Client,
     endpoint: &str,
     auth: &HeaderValue,
     input: Value,
 ) -> Result<(Value, Option<String>), String> {
-    let mut response = client
-        .post(endpoint)
-        .header(AUTHORIZATION, auth.clone())
-        .json(&json!({
-            "model": MODEL,
-            "instructions": INSTRUCTIONS,
-            "input": input.to_string(),
-            "reasoning": { "effort": "none" },
-            "max_output_tokens": 1024,
-            "store": false,
-        }))
-        .send()
-        .await
-        .map_err(|_| FAILED)?;
-    let http_error = match response.status().as_u16() {
-        200 => None,
-        401 | 403 => Some("OpenAI 拒绝了文本翻译请求，请检查 API Key 和模型权限。".into()),
-        429 => Some("GPT-6 Luna 翻译请求超限，原文已保留。".into()),
-        _ => Some(FAILED.into()),
-    };
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| FAILED)? {
-        if body.len() + chunk.len() > 128 * 1024 {
-            return Err(FAILED.into());
-        }
-        body.extend_from_slice(&chunk);
-    }
-    let response: Value = serde_json::from_slice(&body).unwrap_or_default();
-    Ok((response, http_error))
+    let payload = json!({
+        "model": LUNA_MODEL,
+        "instructions": INSTRUCTIONS,
+        "input": input.to_string(),
+        "reasoning": { "effort": "none" },
+        "max_output_tokens": 1024,
+        "store": false,
+    });
+    openai_responses::post_json(
+        client,
+        endpoint,
+        auth,
+        &payload,
+        128 * 1024,
+        &TRANSLATION_ERRORS,
+    )
+    .await
 }
 
 fn parse_translation(response: &Value) -> Result<String, String> {
-    if response["status"] != "completed" {
-        return Err(FAILED.into());
-    }
-    let mut translation = String::new();
-    for item in response["output"].as_array().ok_or(FAILED)? {
-        if item["type"] != "message" || item["role"] != "assistant" {
-            continue;
-        }
-        for part in item["content"].as_array().ok_or(FAILED)? {
-            if part["type"] == "output_text" {
-                translation.push_str(part["text"].as_str().ok_or(FAILED)?);
-            }
-        }
-    }
-    let translation = translation.trim();
+    let text = openai_responses::output_text(response).map_err(|_| FAILED)?;
+    let translation = text.trim();
     if translation.is_empty() {
         Err(FAILED.into())
     } else {

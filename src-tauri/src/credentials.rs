@@ -69,14 +69,15 @@ impl Credentials {
     ) -> Result<Option<String>, String> {
         let mut cache = self.0.lock().map_err(|_| "无法读取密钥缓存。")?;
         let slot = cache.slot(provider);
-        if matches!(slot, KeyState::Unread) {
-            // Authorization failures remain unread so an explicit retry can succeed.
-            *slot = KeyState::loaded(load()?);
-        }
         match slot {
             KeyState::Present(value) => Ok(Some(value.to_string())),
             KeyState::Missing => Ok(None),
-            KeyState::Unread => unreachable!("successful load initializes the slot"),
+            KeyState::Unread => {
+                // Authorization failures remain unread so an explicit retry can succeed.
+                let loaded = load()?;
+                *slot = KeyState::loaded(loaded.clone());
+                Ok(loaded)
+            }
         }
     }
 

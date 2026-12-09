@@ -242,7 +242,7 @@ async fn local_realtime_to_luna_preserves_drafts_and_orders_final_turns() {
         tx.send(Packet::Pcm(speech.clone())).await.unwrap();
         let events = Mutex::new(Vec::new());
         let audio_samples = Mutex::new(0);
-        connection.stream(&mut packets, &mut stopped, &|event| {
+        connection.stream(&mut packets, &mut stopped, |event| {
             if let StreamEvent::AudioSent(samples) = &event {
                 *audio_samples.lock().unwrap() += samples;
             }
@@ -329,7 +329,7 @@ async fn replay_topic_benchmark(
     let translations = Arc::new(Mutex::new(Vec::new()));
     let warnings = Arc::new(Mutex::new(Vec::new()));
     let worker = luna::Worker::start(
-        luna::ENDPOINT,
+        crate::openai_responses::ENDPOINT,
         auth,
         glossary.to_vec(),
         terms.clone(),
@@ -371,7 +371,7 @@ async fn replay_topic_benchmark(
             warnings.lock().unwrap().push(message);
         }
     };
-    let receive = connection.stream(&mut packets, &mut stopped, &emit);
+    let receive = connection.stream(&mut packets, &mut stopped, emit);
     let (_, result) = tokio::join!(feed, receive);
     result?;
     worker.finish().await?;
@@ -503,7 +503,7 @@ async fn pause_commits_audio_keeps_connection_alive_and_resumes_without_timeline
         });
         let transcripts = Mutex::new(Vec::new());
         let sent_samples = Mutex::new(0);
-        connection.stream(&mut packets, &mut stopped, &|event| match event {
+        connection.stream(&mut packets, &mut stopped, |event| match event {
             StreamEvent::Transcript(frame) => transcripts.lock().unwrap().push(frame),
             StreamEvent::AudioSent(samples) => *sent_samples.lock().unwrap() += samples,
             _ => {}
@@ -575,16 +575,15 @@ async fn unintelligible_audio_clears_its_draft_and_unblocks_later_turns() {
             since: Instant::now(),
         });
     }
-    let events = Mutex::new(Vec::new());
-    let emit = |event| events.lock().unwrap().push(event);
-    connection.receive(json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"unintelligible","delta":"draft"}), &emit).unwrap();
-    connection.receive(json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"later","transcript":"Confirmed later"}), &emit).unwrap();
-    connection.receive(json!({"type":"conversation.item.input_audio_transcription.failed","item_id":"unintelligible","error":{"code":"audio_unintelligible"}}), &emit).unwrap();
+    let mut events = Vec::new();
+    let mut emit = |event| events.push(event);
+    connection.receive(json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"unintelligible","delta":"draft"}), &mut emit).unwrap();
+    connection.receive(json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"later","transcript":"Confirmed later"}), &mut emit).unwrap();
+    connection.receive(json!({"type":"conversation.item.input_audio_transcription.failed","item_id":"unintelligible","error":{"code":"audio_unintelligible"}}), &mut emit).unwrap();
     assert!(connection.drafts.is_empty());
     assert_eq!(connection.pending.len(), 1);
-    connection.receive(json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"after-recovery","transcript":"Meeting continues"}), &emit).unwrap();
+    connection.receive(json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"after-recovery","transcript":"Meeting continues"}), &mut emit).unwrap();
     assert!(connection.pending.is_empty());
-    let events = events.into_inner().unwrap();
     assert_eq!(
         events
             .iter()
@@ -606,7 +605,7 @@ async fn unintelligible_audio_clears_its_draft_and_unblocks_later_turns() {
         connection
             .receive(
                 json!({"type":"error","error":{"code":"insufficient_quota"}}),
-                &|_| {}
+                &mut |_| {}
             )
             .unwrap_err()
             .contains("额度不足")
@@ -642,22 +641,18 @@ async fn silence_after_a_size_commit_flushes_only_after_its_final_text() {
         end: MAX_SAMPLES as u64,
         since: Instant::now(),
     });
-    let events = Mutex::new(Vec::new());
-    let emit = |event| events.lock().unwrap().push(event);
+    let mut events = Vec::new();
     connection
-        .packet(vec![0; QUIET_SAMPLES * 2], &emit)
+        .packet(vec![0; QUIET_SAMPLES * 2], &mut |event| events.push(event))
         .await
         .unwrap();
     assert!(connection.pending[0].boundary);
     assert!(
         !events
-            .lock()
-            .unwrap()
             .iter()
             .any(|event| matches!(event, StreamEvent::TranscriptBoundary))
     );
-    connection.receive(json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"size-cut","transcript":"unfinished thought"}), &emit).unwrap();
-    let events = events.into_inner().unwrap();
+    connection.receive(json!({"type":"conversation.item.input_audio_transcription.completed","item_id":"size-cut","transcript":"unfinished thought"}), &mut |event| events.push(event)).unwrap();
     let ordered: Vec<_> = events
         .iter()
         .filter(|event| {
@@ -671,13 +666,13 @@ async fn silence_after_a_size_commit_flushes_only_after_its_final_text() {
     assert!(matches!(ordered[1], StreamEvent::TranscriptBoundary));
     assert_eq!(ordered.len(), 2);
 
-    let events = Mutex::new(Vec::new());
+    let mut events = Vec::new();
     connection
-        .ingest(Packet::Paused, &|event| events.lock().unwrap().push(event))
+        .ingest(Packet::Paused, &mut |event| events.push(event))
         .await
         .unwrap();
     assert!(matches!(
-        events.lock().unwrap().as_slice(),
+        events.as_slice(),
         [StreamEvent::TranscriptBoundary]
     ));
 }

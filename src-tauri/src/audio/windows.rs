@@ -166,11 +166,12 @@ pub fn capture(
                     mixer.push(Source::Microphone, &packet)?;
                 }
             }
-            if Instant::now() >= next_mix {
+            let now = Instant::now();
+            if now >= next_mix {
                 if !on_packet(&mixer.render(), Some(mixer.generation()))? {
                     break;
                 }
-                next_mix += Duration::from_millis(20);
+                next_mix = (next_mix + Duration::from_millis(20)).max(now);
             }
             thread::sleep(Duration::from_millis(5));
             continue;

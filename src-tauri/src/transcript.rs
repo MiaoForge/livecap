@@ -32,6 +32,15 @@ pub struct TranscriptToken {
     pub revision: Option<u32>,
 }
 
+impl TranscriptToken {
+    /// Returns true for confirmed source-language speech tokens (excluding translations and control markers).
+    pub fn is_final_original(&self) -> bool {
+        self.is_final
+            && self.translation_status != TranslationStatus::Translation
+            && !matches!(self.text.as_str(), "<end>" | "<fin>")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TranslationStatus {

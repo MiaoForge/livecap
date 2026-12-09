@@ -58,15 +58,18 @@ impl AudioFeed {
         generation: Option<u64>,
         record: impl FnOnce(&[u8]) -> Result<(), &'static str>,
     ) -> Result<bool, &'static str> {
-        let state = self.0.lock().map_err(|_| "无法读取录音状态。")?;
-        if state.sender.is_closed() {
-            return Ok(false);
-        }
-        if state.paused || generation.is_some_and(|generation| generation != state.generation) {
-            return Ok(true);
-        }
+        let sender = {
+            let state = self.0.lock().map_err(|_| "无法读取录音状态。")?;
+            if state.sender.is_closed() {
+                return Ok(false);
+            }
+            if state.paused || generation.is_some_and(|generation| generation != state.generation) {
+                return Ok(true);
+            }
+            state.sender.clone()
+        };
         record(packet)?;
-        match state.sender.try_send(Packet::Pcm(packet.to_vec())) {
+        match sender.try_send(Packet::Pcm(packet.to_vec())) {
             Ok(()) => Ok(true),
             Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
             Err(mpsc::error::TrySendError::Full(_)) => Err("网络发送跟不上音频采集，已停止转写。"),

@@ -210,39 +210,49 @@ impl Meter {
                 last_update: Instant::now(),
             })),
         };
-        if let Ok(mut state) = meter.state.lock() {
-            meter.emit(&mut state);
+        let snapshot = meter.state.lock().ok().map(|mut state| {
+            state.last_update = Instant::now();
+            state.snapshot(&meter.session_id, meter.provider)
+        });
+        if let Some(snapshot) = snapshot {
+            let _ = meter.app.emit("session-usage", &snapshot);
         }
         meter
     }
 
     pub fn record(&self, event: &StreamEvent) {
-        if let Ok(mut state) = self.state.lock()
-            && state.record(event)
-        {
-            self.emit(&mut state);
+        let snapshot = self.state.lock().ok().and_then(|mut state| {
+            state.record(event).then(|| {
+                state.last_update = Instant::now();
+                state.snapshot(&self.session_id, self.provider)
+            })
+        });
+        if let Some(snapshot) = snapshot {
+            let _ = self.app.emit("session-usage", &snapshot);
         }
     }
 
     pub fn record_analysis(&self, tokens: Option<Tokens>) {
-        if let Ok(mut state) = self.state.lock() {
+        let snapshot = self.state.lock().ok().map(|mut state| {
             state.record_analysis(tokens);
-            self.emit(&mut state);
+            state.last_update = Instant::now();
+            state.snapshot(&self.session_id, self.provider)
+        });
+        if let Some(snapshot) = snapshot {
+            let _ = self.app.emit("session-usage", &snapshot);
         }
     }
 
     pub fn finish(&self, incomplete: bool) {
-        if let Ok(mut state) = self.state.lock() {
+        let snapshot = self.state.lock().ok().map(|mut state| {
             state.incomplete |= incomplete || state.pending > 0;
             state.pending = 0;
-            self.emit(&mut state);
+            state.last_update = Instant::now();
+            state.snapshot(&self.session_id, self.provider)
+        });
+        if let Some(snapshot) = snapshot {
+            let _ = self.app.emit("session-usage", &snapshot);
         }
-    }
-
-    fn emit(&self, state: &mut State) {
-        let snapshot = state.snapshot(&self.session_id, self.provider);
-        let _ = self.app.emit("session-usage", &snapshot);
-        state.last_update = Instant::now();
     }
 }
 

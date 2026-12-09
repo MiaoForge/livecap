@@ -1,0 +1,76 @@
+use crate::{
+    audio, credentials::Credentials, records::SessionMode, session::Sessions, storage::Storage,
+    transcript::Provider,
+};
+use tauri::{AppHandle, State};
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn start_session(
+    app: AppHandle,
+    storage: State<'_, Storage>,
+    credentials: State<'_, Credentials>,
+    sessions: State<'_, Sessions>,
+    consent: bool,
+    provider: Provider,
+    session_id: String,
+    mode: Option<SessionMode>,
+    meeting_topic: Option<String>,
+) -> Result<(), String> {
+    let mode = mode.unwrap_or_default();
+    if !consent {
+        return Err(match mode {
+            SessionMode::Subtitle => "请确认同意将系统音频发送给所选服务。",
+            SessionMode::Meeting => "请确认同意保存录音并将系统音频发送给所选服务。",
+        }
+        .into());
+    }
+    let settings = storage.load_settings()?;
+    if settings.provider != provider {
+        return Err("服务设置已更改，请重新确认后开始。".into());
+    }
+    if session_id.is_empty() || session_id.len() > 100 {
+        return Err("会话标识无效。".into());
+    }
+    let topic = meeting_topic.as_deref().unwrap_or_default().trim();
+    if topic.chars().count() > 160 || topic.chars().any(char::is_control) {
+        return Err("会议主题须为不超过 160 个字符的单行文字。".into());
+    }
+    let key = credentials
+        .get(provider)?
+        .ok_or_else(|| format!("请先保存 {} API Key。", provider.label()))?;
+    let cache = if settings.target_language.supports_knowledge() {
+        storage.active_knowledge(topic)?
+    } else {
+        None
+    };
+    let meeting_topic = (mode == SessionMode::Meeting).then_some(topic);
+    let include_microphone = settings.captures_microphone(mode);
+    tauri::async_runtime::spawn_blocking(move || audio::request_access(include_microphone))
+        .await
+        .map_err(|_| "无法请求音频采集权限。")??;
+    sessions.start(app, settings, &key, session_id, cache, meeting_topic)
+}
+
+#[tauri::command]
+pub fn set_meeting_paused(
+    app: AppHandle,
+    sessions: State<'_, Sessions>,
+    paused: bool,
+) -> Result<(), String> {
+    sessions.set_paused(&app, paused)
+}
+
+#[tauri::command]
+pub fn stop_session(app: AppHandle, sessions: State<'_, Sessions>) {
+    sessions.stop(&app);
+}
+
+#[tauri::command]
+pub fn dismiss_learned_term(
+    sessions: State<'_, Sessions>,
+    session_id: String,
+    term: String,
+) -> Result<(), String> {
+    sessions.dismiss_term(&session_id, &term)
+}

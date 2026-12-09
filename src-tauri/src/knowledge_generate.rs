@@ -158,7 +158,7 @@ pub async fn generate(
     request: &KnowledgeRequest,
     progress: impl Fn(KnowledgeProgress) + Send + Sync,
 ) -> Result<KnowledgeCache, String> {
-    if !cfg!(test) && endpoint != crate::luna::ENDPOINT {
+    if !cfg!(test) && endpoint != crate::openai_responses::ENDPOINT {
         return Err("资料检索服务地址无效。".into());
     }
     if request
@@ -195,7 +195,14 @@ pub async fn learn_meeting_terms(
         .retry(reqwest::retry::never())
         .build()
         .map_err(|_| "无法初始化会议术语检索。")?;
-    learn_meeting_terms_at(&client, crate::luna::ENDPOINT, &auth, transcript, known).await
+    learn_meeting_terms_at(
+        &client,
+        crate::openai_responses::ENDPOINT,
+        &auth,
+        transcript,
+        known,
+    )
+    .await
 }
 
 async fn learn_meeting_terms_at(

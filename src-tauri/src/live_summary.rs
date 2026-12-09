@@ -2,7 +2,7 @@ use crate::{
     language::Language,
     record_ai::{self, Input},
     records::{RecordDiagram, RecordInsights, TimelinePoint},
-    transcript::{StreamEvent, TranslationStatus},
+    transcript::StreamEvent,
     usage::Tokens,
 };
 use reqwest::header::HeaderValue;
@@ -78,11 +78,7 @@ impl State {
         let tokens: Vec<_> = event
             .tokens
             .iter()
-            .filter(|token| {
-                token.is_final
-                    && token.translation_status != TranslationStatus::Translation
-                    && !matches!(token.text.as_str(), "<end>" | "<fin>")
-            })
+            .filter(|token| token.is_final_original())
             .collect();
         let text: String = tokens.iter().map(|token| token.text.as_str()).collect();
         if text.trim().is_empty() {

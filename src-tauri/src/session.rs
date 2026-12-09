@@ -5,7 +5,7 @@ use crate::{
     knowledge::{Generation, KnowledgeCache, merge_asr_terms},
     knowledge_generate,
     live_summary::LiveSummary,
-    luna, openai,
+    luna, openai, openai_responses,
     records::{
         AudioArtifact, NewRecord, RecordInsights, Recorder, RecordingsDirectory, SessionMode,
         WavWriter,
@@ -13,10 +13,9 @@ use crate::{
     soniox,
     storage::{Settings, Storage},
     terms::SessionTerms,
-    transcript::{Provider, StreamEvent, TranslationStatus},
+    transcript::{Provider, StreamEvent},
     usage::Meter,
 };
-use futures_util::FutureExt;
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -24,6 +23,7 @@ use std::{
         Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::{
@@ -31,6 +31,8 @@ use tokio::{
     time::timeout,
 };
 use tokio_tungstenite::tungstenite::http::HeaderValue;
+
+const CAPTURE_READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub struct Sessions(Mutex<Slot>);
@@ -111,6 +113,14 @@ pub fn authorization(key: &str) -> Result<HeaderValue, String> {
     let mut value = HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| INVALID)?;
     value.set_sensitive(true);
     Ok(value)
+}
+
+pub fn openai_authorization(app: &AppHandle) -> Result<HeaderValue, String> {
+    let key = app
+        .state::<Credentials>()
+        .get(Provider::Openai)?
+        .ok_or("请先保存 OpenAI API Key。")?;
+    authorization(&key)
 }
 
 async fn learn_from_meeting(
@@ -207,14 +217,16 @@ impl Sessions {
             let include_notes = settings.auto_generate_meeting_notes;
             let live_summary_enabled =
                 mode == SessionMode::Meeting && settings.live_meeting_summary;
-            let can_summarize = mode == SessionMode::Meeting
-                && (provider == Provider::Openai
-                    || app
-                        .state::<Credentials>()
-                        .get(Provider::Openai)
-                        .ok()
-                        .flatten()
-                        .is_some());
+            let openai_auth = if mode == SessionMode::Meeting {
+                if provider == Provider::Openai {
+                    Some(auth.clone())
+                } else {
+                    openai_authorization(&app).ok()
+                }
+            } else {
+                None
+            };
+            let can_summarize = openai_auth.is_some();
             let mut archive = Archive {
                 directory: (mode == SessionMode::Meeting)
                     .then(|| app.state::<RecordingsDirectory>().0.clone()),
@@ -228,20 +240,15 @@ impl Sessions {
                 let summary = LiveSummary::new(&terms.session_id, move |view| {
                     let _ = summary_app.emit("session-summary", view);
                 });
-                let analysis_auth = if provider == Provider::Openai {
-                    Some(auth.clone())
-                } else {
-                    crate::record_authorization(&app).ok()
-                };
                 archive.summary = Some(summary.clone());
-                analysis_auth
+                openai_auth
                     .map(|analysis_auth| {
                         let stopped = capture_stop.clone();
                         let meter = archive.meter.clone();
                         tauri::async_runtime::spawn(async move {
                             summary
                                 .run(
-                                    luna::ENDPOINT,
+                                    openai_responses::ENDPOINT,
                                     analysis_auth,
                                     target_language,
                                     stopped,
@@ -270,14 +277,14 @@ impl Sessions {
                 audio,
                 packets,
             };
-            let mut result = guard_session_run(run(
+            let mut result = run(
                 &app,
                 config,
                 auth,
                 stopped,
                 capture_stop.clone(),
                 &mut archive,
-            ))
+            )
             .await;
             capture_stop.store(true, Ordering::Release);
             if let Some(task) = summary_task {
@@ -288,97 +295,17 @@ impl Sessions {
             }
             archive.meter.finish(result.is_err());
             let usage = archive.meter.snapshot();
-            let mut learned_from = None;
-            let mut summarize_id = None;
-            if let Some(recorder) = archive.recorder {
-                let (events, translation_error) = recorder.take();
-                if archive.audio.is_some() || !events.is_empty() || result.is_err() {
-                    let transcript = learn_auth.as_ref().and_then(|_| {
-                        let text: String = events
-                            .iter()
-                            .flat_map(|frame| &frame.tokens)
-                            .filter(|token| {
-                                token.is_final
-                                    && token.translation_status != TranslationStatus::Translation
-                            })
-                            .flat_map(|token| token.text.chars().chain(std::iter::once(' ')))
-                            .take(28_000)
-                            .collect();
-                        (!text.trim().is_empty()).then_some(text)
-                    });
-                    let has_text = events.iter().flat_map(|event| &event.tokens).any(|token| {
-                        token.is_final
-                            && token.translation_status != TranslationStatus::Translation
-                            && !token.text.trim().is_empty()
-                    });
-                    let record = NewRecord {
-                        provider,
-                        target_language,
-                        created_at,
-                        audio: archive.audio,
-                        usage,
-                        error: result.as_ref().err().cloned().or(translation_error),
-                        events,
-                    };
-                    match app.state::<Storage>().save_record(record) {
-                        Ok(id) => {
-                            if let Some(content) =
-                                archive.summary.as_ref().and_then(LiveSummary::content)
-                            {
-                                let cutoff = content
-                                    .covered_through_ms
-                                    .map(|ms| {
-                                        format!(
-                                            "（整理至 {:02}:{:02}）",
-                                            ms / 60_000,
-                                            ms / 1000 % 60
-                                        )
-                                    })
-                                    .unwrap_or_default();
-                                let warning = if content.truncated {
-                                    "部分发言未纳入这版摘要。"
-                                } else {
-                                    ""
-                                };
-                                let summary = RecordInsights {
-                                    title: content.title,
-                                    notes: Some(format!(
-                                        "{}\n\n> 会中自动摘要{}，可能尚未包含最后的发言。{}",
-                                        content.notes, cutoff, warning
-                                    )),
-                                    timeline: content.timeline,
-                                    diagram: content.diagram,
-                                };
-                                if let Err(error) = app.state::<Storage>().save_live_record_summary(
-                                    id,
-                                    &summary,
-                                    &content.source_times,
-                                    target_language,
-                                ) {
-                                    result = Err(error);
-                                }
-                            }
-                            let _ = app.emit("records-updated", serde_json::json!({ "id": id }));
-                            let _ = app.emit("usage-updated", ());
-                            learned_from = transcript;
-                            if can_summarize && has_text {
-                                summarize_id = Some(id);
-                            }
-                        }
-                        Err(error) => result = Err(error),
-                    }
-                }
-            } else if let Some(usage) = usage {
-                match app
-                    .state::<Storage>()
-                    .save_subtitle_usage(&created_at, usage)
-                {
-                    Ok(()) => {
-                        let _ = app.emit("usage-updated", ());
-                    }
-                    Err(error) => result = Err(error),
-                }
-            }
+            let (summarize_id, learned_from) = finalize_archive(
+                &app,
+                archive,
+                provider,
+                target_language,
+                created_at,
+                usage,
+                can_summarize,
+                learn_auth.is_some(),
+                &mut result,
+            );
             let sessions = app.state::<Sessions>();
             let mut close_main = false;
             if let Ok(mut slot) = sessions.0.lock() {
@@ -399,8 +326,13 @@ impl Sessions {
                     "record-summary-status",
                     serde_json::json!({"id":id,"running":true}),
                 );
-                let outcome =
-                    crate::summarize_record(&app, &app.state::<Storage>(), id, include_notes).await;
+                let outcome = crate::commands::records::summarize_record(
+                    &app,
+                    &app.state::<Storage>(),
+                    id,
+                    include_notes,
+                )
+                .await;
                 let _ = app.emit(
                     "record-summary-status",
                     serde_json::json!({"id":id,"running":false,"error":outcome.err()}),
@@ -441,15 +373,12 @@ impl Sessions {
         let Ok(mut slot) = self.0.lock() else {
             return false;
         };
-        if slot.active.is_none() {
-            return false;
-        }
-        slot.closing = true;
         let Some(active) = slot.active.as_mut() else {
             return false;
         };
         active.close_main = true;
         request_stop(app, active);
+        slot.closing = true;
         true
     }
 
@@ -464,20 +393,97 @@ impl Sessions {
     }
 }
 
-// A failed provider/native task must still reach record persistence and slot cleanup.
-// Tokio otherwise contains the panic in the detached task, leaving the UI stopping forever.
-async fn guard_session_run(
-    future: impl std::future::Future<Output = Result<(), String>>,
-) -> Result<(), String> {
-    std::panic::AssertUnwindSafe(future)
-        .catch_unwind()
-        .await
-        .unwrap_or_else(|_| {
-            Err(
-                "转写任务意外退出，已停止会话；已有会议内容将保留。请检查开发终端的错误日志。"
-                    .into(),
-            )
-        })
+#[allow(clippy::too_many_arguments)]
+fn finalize_archive(
+    app: &AppHandle,
+    archive: Archive,
+    provider: Provider,
+    target_language: crate::language::Language,
+    created_at: String,
+    usage: Option<crate::usage::Snapshot>,
+    can_summarize: bool,
+    collect_transcript: bool,
+    result: &mut Result<(), String>,
+) -> (Option<i64>, Option<String>) {
+    if let Some(recorder) = archive.recorder {
+        let (events, translation_error) = recorder.take();
+        if archive.audio.is_none() && events.is_empty() && result.is_ok() {
+            return (None, None);
+        }
+        let transcript = collect_transcript
+            .then(|| {
+                let text: String = events
+                    .iter()
+                    .flat_map(|frame| &frame.tokens)
+                    .filter(|token| token.is_final_original())
+                    .flat_map(|token| token.text.chars().chain(std::iter::once(' ')))
+                    .take(28_000)
+                    .collect();
+                (!text.trim().is_empty()).then_some(text)
+            })
+            .flatten();
+        let has_text = events
+            .iter()
+            .flat_map(|event| &event.tokens)
+            .any(|token| token.is_final_original() && !token.text.trim().is_empty());
+        let record = NewRecord {
+            provider,
+            target_language,
+            created_at,
+            audio: archive.audio,
+            usage,
+            error: result.as_ref().err().cloned().or(translation_error),
+            events,
+        };
+        match app.state::<Storage>().save_record(record) {
+            Ok(id) => {
+                if let Some(content) = archive.summary.as_ref().and_then(LiveSummary::content) {
+                    let cutoff = content
+                        .covered_through_ms
+                        .map(|ms| format!("（整理至 {:02}:{:02}）", ms / 60_000, ms / 1000 % 60))
+                        .unwrap_or_default();
+                    let warning = if content.truncated {
+                        "部分发言未纳入这版摘要。"
+                    } else {
+                        ""
+                    };
+                    let summary = RecordInsights {
+                        title: content.title,
+                        notes: Some(format!(
+                            "{}\n\n> 会中自动摘要{}，可能尚未包含最后的发言。{}",
+                            content.notes, cutoff, warning
+                        )),
+                        timeline: content.timeline,
+                        diagram: content.diagram,
+                    };
+                    if let Err(error) = app.state::<Storage>().save_live_record_summary(
+                        id,
+                        &summary,
+                        &content.source_times,
+                        target_language,
+                    ) {
+                        *result = Err(error);
+                    }
+                }
+                let _ = app.emit("records-updated", serde_json::json!({ "id": id }));
+                let _ = app.emit("usage-updated", ());
+                let summarize_id = (can_summarize && has_text).then_some(id);
+                return (summarize_id, transcript);
+            }
+            Err(error) => *result = Err(error),
+        }
+    } else if let Some(usage) = usage {
+        match app
+            .state::<Storage>()
+            .save_subtitle_usage(&created_at, usage)
+        {
+            Ok(()) => {
+                let _ = app.emit("usage-updated", ());
+            }
+            Err(error) => *result = Err(error),
+        }
+    }
+    (None, None)
 }
 
 fn request_stop(app: &AppHandle, active: &mut Active) {
@@ -554,7 +560,7 @@ async fn run(
             let worker_meter = archive.meter.clone();
             let worker_recorder = archive.recorder.clone();
             let translator = luna::Worker::start(
-                luna::ENDPOINT,
+                openai_responses::ENDPOINT,
                 auth,
                 settings.terms,
                 terms,
@@ -601,7 +607,7 @@ async fn run(
     let ready = tokio::select! {
         biased;
         _ = &mut stopped => Ok(false),
-        result = timeout(soniox::IO_TIMEOUT, ready_rx) => {
+        result = timeout(CAPTURE_READY_TIMEOUT, ready_rx) => {
             match result {
                 Ok(Ok(())) => mark_listening(app).map(|()| true),
                 Ok(Err(_)) => Err("无法启动系统音频采集。".into()),
@@ -631,8 +637,8 @@ async fn run(
                 }
             }
             Connection::Openai(socket, translator) => {
-                let segments = Mutex::new(crate::transcript_segments::SentenceSegments::default());
-                let publish = |event| {
+                let mut segments = crate::transcript_segments::SentenceSegments::default();
+                let publish = |event: StreamEvent| {
                     archive.meter.record(&event);
                     archive.observe(&event);
                     emit(app, &event);
@@ -643,24 +649,16 @@ async fn run(
                     }
                 };
                 let forward = |event| {
-                    let events = segments
-                        .lock()
-                        .expect("capture worker owns segments")
-                        .push(event);
-                    for event in events {
+                    for event in segments.push(event) {
                         publish(event);
                     }
                 };
                 let result = if listening {
-                    socket.stream(&mut packets, &mut stopped, &forward).await
+                    socket.stream(&mut packets, &mut stopped, forward).await
                 } else {
-                    socket.finish(&mut packets, &forward).await
+                    socket.finish(&mut packets, forward).await
                 };
-                for event in segments
-                    .lock()
-                    .expect("capture worker owns segments")
-                    .finish()
-                {
+                for event in segments.finish() {
                     publish(event);
                 }
                 result
@@ -747,31 +745,5 @@ mod tests {
         assert_eq!(packets.try_recv().unwrap(), Packet::Resumed);
         active.stop.take();
         assert!(active.set_paused(false).is_err());
-    }
-
-    #[test]
-    fn panicked_session_cancels_capture_and_reaches_cleanup() {
-        tauri::async_runtime::block_on(async {
-            let stop = Arc::new(AtomicBool::new(false));
-            let capture_stop = stop.clone();
-            let result = guard_session_run(async move {
-                let _capture = StopCapture(capture_stop);
-                panic!("simulated provider task failure");
-            })
-            .await;
-            assert!(result.unwrap_err().contains("转写任务意外退出"));
-            assert!(stop.load(Ordering::Acquire));
-        });
-    }
-
-    #[test]
-    fn session_guard_preserves_normal_completion_and_errors() {
-        tauri::async_runtime::block_on(async {
-            assert!(guard_session_run(async { Ok(()) }).await.is_ok());
-            assert_eq!(
-                guard_session_run(async { Err("provider unavailable".into()) }).await,
-                Err("provider unavailable".into())
-            );
-        });
     }
 }

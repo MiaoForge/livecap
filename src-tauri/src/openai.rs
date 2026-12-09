@@ -257,14 +257,22 @@ impl Connection {
         .map_err(|_| NETWORK_ERROR.into())
     }
 
-    async fn append(&mut self, pcm: &[u8], emit: &impl Fn(StreamEvent)) -> Result<(), String> {
+    async fn append(
+        &mut self,
+        pcm: &[u8],
+        emit: &mut impl FnMut(StreamEvent),
+    ) -> Result<(), String> {
         self.send(json!({ "type": "input_audio_buffer.append", "audio": STANDARD.encode(pcm) }))
             .await?;
         emit(StreamEvent::AudioSent(pcm.len() / 2));
         Ok(())
     }
 
-    async fn packet(&mut self, pcm: Vec<u8>, emit: &impl Fn(StreamEvent)) -> Result<(), String> {
+    async fn packet(
+        &mut self,
+        pcm: Vec<u8>,
+        emit: &mut impl FnMut(StreamEvent),
+    ) -> Result<(), String> {
         let level = audio::level(&pcm);
         if self.last_level.elapsed() >= Duration::from_millis(80) {
             emit(StreamEvent::AudioLevel(level));
@@ -307,21 +315,23 @@ impl Connection {
         }
         self.append(&pcm, emit).await?;
         let sentence_end = !active && current_draft_ends_sentence(&self.drafts, &self.pending);
-        if self
-            .turn
-            .as_mut()
-            .is_some_and(|turn| turn.add_packet(samples, active, sentence_end))
-        {
-            let boundary = self.turn.as_ref().is_some_and(|turn| {
+        let commit_boundary = self.turn.as_mut().and_then(|turn| {
+            turn.add_packet(samples, active, sentence_end).then_some(
                 turn.quiet >= QUIET_SAMPLES
-                    || (sentence_end && turn.quiet >= SENTENCE_QUIET_SAMPLES)
-            });
+                    || (sentence_end && turn.quiet >= SENTENCE_QUIET_SAMPLES),
+            )
+        });
+        if let Some(boundary) = commit_boundary {
             self.commit(emit, boundary).await?;
         }
         Ok(())
     }
 
-    async fn commit(&mut self, emit: &impl Fn(StreamEvent), boundary: bool) -> Result<(), String> {
+    async fn commit(
+        &mut self,
+        emit: &mut impl FnMut(StreamEvent),
+        boundary: bool,
+    ) -> Result<(), String> {
         let Some(turn) = self.turn.take() else {
             if boundary {
                 if let Some(last) = self.pending.back_mut() {
@@ -352,7 +362,11 @@ impl Connection {
         Ok(())
     }
 
-    fn receive(&mut self, response: Value, emit: &impl Fn(StreamEvent)) -> Result<(), String> {
+    fn receive(
+        &mut self,
+        response: Value,
+        emit: &mut impl FnMut(StreamEvent),
+    ) -> Result<(), String> {
         match response["type"].as_str() {
             Some("conversation.item.input_audio_transcription.failed")
                 if response["error"]["code"] == "audio_unintelligible" =>
@@ -452,7 +466,11 @@ impl Connection {
         Ok(())
     }
 
-    async fn ingest(&mut self, packet: Packet, emit: &impl Fn(StreamEvent)) -> Result<(), String> {
+    async fn ingest(
+        &mut self,
+        packet: Packet,
+        emit: &mut impl FnMut(StreamEvent),
+    ) -> Result<(), String> {
         match packet {
             Packet::Pcm(pcm) => self.packet(pcm, emit).await,
             Packet::Paused => {
@@ -471,7 +489,7 @@ impl Connection {
         &mut self,
         packets: &mut mpsc::Receiver<Packet>,
         stopped: &mut oneshot::Receiver<()>,
-        emit: &impl Fn(StreamEvent),
+        mut emit: impl FnMut(StreamEvent),
     ) -> Result<(), String> {
         let mut keepalive = tokio::time::interval_at(
             Instant::now() + Duration::from_secs(5),
@@ -481,7 +499,7 @@ impl Connection {
             tokio::select! {
                 biased;
                 _ = &mut *stopped => return self.finish(packets, emit).await,
-                response = self.socket.next() => self.receive(parse(response)?, emit)?,
+                response = self.socket.next() => self.receive(parse(response)?, &mut emit)?,
                 _ = keepalive.tick() => {
                     timeout(IO_TIMEOUT, self.socket.send(Message::Ping(Vec::new().into())))
                         .await.map_err(|_| "OpenAI 连接保活超时。")?
@@ -491,7 +509,7 @@ impl Connection {
                     }
                 }
                 packet = packets.recv() => {
-                    self.ingest(packet.ok_or("系统音频采集已停止。")?, emit).await?;
+                    self.ingest(packet.ok_or("系统音频采集已停止。")?, &mut emit).await?;
                 }
             }
         }
@@ -500,17 +518,17 @@ impl Connection {
     pub async fn finish(
         &mut self,
         packets: &mut mpsc::Receiver<Packet>,
-        emit: &impl Fn(StreamEvent),
+        mut emit: impl FnMut(StreamEvent),
     ) -> Result<(), String> {
         timeout(FINISH_TIMEOUT, async {
             packets.close();
             while let Some(packet) = packets.recv().await {
-                self.ingest(packet, emit).await?;
+                self.ingest(packet, &mut emit).await?;
             }
-            self.commit(emit, true).await?;
+            self.commit(&mut emit, true).await?;
             while !self.pending.is_empty() {
                 let response = parse(self.socket.next().await)?;
-                self.receive(response, emit)?;
+                self.receive(response, &mut emit)?;
             }
             Ok(())
         })
