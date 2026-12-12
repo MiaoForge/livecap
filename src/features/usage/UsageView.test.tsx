@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { UsageView } from "./UsageView";
 
 describe("UsageView", () => {
-  it("renders empty state without NaN percentages in the cost donut", () => {
+  it("keeps the date range and hides empty charts and tables", () => {
     const html = renderToStaticMarkup(<UsageView records={[]} />);
     expect(html).toContain("这段时间还没有用量记录");
-    expect(html).not.toContain("NaN");
+    expect(html).toContain("用量统计时间范围");
+    expect(html).not.toContain("使用趋势");
+    expect(html).not.toContain("<table");
   });
 
   it("renders session and knowledge usage rows with totals", () => {
@@ -18,11 +20,11 @@ describe("UsageView", () => {
             id: "meeting-1",
             title: "编译器评审",
             createdAt: now,
-            durationMs: 120_000,
+            durationMs: 3_720_000,
             usage: {
               session_id: "s1",
               provider: "openai",
-              audio_ms: 120_000,
+              audio_ms: 3_720_000,
               input_tokens: 50,
               output_tokens: 1_500_000,
               estimated_usd: 0.15,
@@ -50,6 +52,7 @@ describe("UsageView", () => {
       />,
     );
     expect(html).toContain("编译器评审");
+    expect(html).toContain("1:02:00");
     expect(html).toContain("LLVM 术语库");
     expect(html).toContain("$0.20");
     expect(html).toContain("&lt;0.0001 M");

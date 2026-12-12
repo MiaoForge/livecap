@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import { ChartColumn } from "lucide-react";
 import type {
   KnowledgeUsageEntry,
   RecordSummary,
@@ -6,7 +7,7 @@ import type {
 } from "../../api/client";
 import { groupUsage, usageCost, type UsageRow } from "./usage";
 import { UsageChart } from "../../components/UsageChart";
-import { date, money, time } from "../../lib/format";
+import { date, durationClock, money } from "../../lib/format";
 
 export const UsageDashboard = memo(function UsageDashboard({
   sessions,
@@ -82,29 +83,44 @@ export function UsageView({ records }: { records: UsageRow[] }) {
     selected === null
       ? events
       : daily.find((d) => d.day === selected)?.records || [];
-  return (
-    <div className="usage-dashboard">
-      <div className="usage-page-heading">
-        <div>
-          <h1>用量</h1>
-          <p>字幕、会议与知识准备的用量和预计费用</p>
-        </div>
-        <div className="segmented" role="group" aria-label="用量统计时间范围">
-          {[7, 30].map((n) => (
-            <button
-              key={n}
-              className={days === n ? "active" : ""}
-              aria-pressed={days === n}
-              onClick={() => {
-                setDays(n);
-                setSelected(null);
-              }}
-            >
-              近 {n} 天
-            </button>
-          ))}
+  const heading = (
+    <div className="usage-page-heading">
+      <div>
+        <h1>用量</h1>
+        <p>字幕、会议与知识准备的用量和预计费用</p>
+      </div>
+      <div className="segmented" role="group" aria-label="用量统计时间范围">
+        {[7, 30].map((n) => (
+          <button
+            key={n}
+            className={days === n ? "active" : ""}
+            aria-pressed={days === n}
+            onClick={() => {
+              setDays(n);
+              setSelected(null);
+            }}
+          >
+            近 {n} 天
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  if (!events.length) {
+    return (
+      <div className="usage-dashboard">
+        {heading}
+        <div className="usage-empty" role="status">
+          <ChartColumn size={36} aria-hidden />
+          <h2>这段时间还没有用量记录</h2>
+          <p>使用字幕翻译、会议翻译或准备知识后，可以在这里查看费用明细。</p>
         </div>
       </div>
+    );
+  }
+  return (
+    <div className="usage-dashboard">
+      {heading}
       <div className="usage-hero">
         <div className="usage-total">
           <span>预计费用 USD</span>
@@ -192,7 +208,11 @@ export function UsageView({ records }: { records: UsageRow[] }) {
       </div>
       <section className="record-costs">
         <header>
-          <h2 id="usage-cost-heading">费用明细</h2>
+          <h2 id="usage-cost-heading">
+            费用明细
+            {selected !== null &&
+              " · " + new Date(selected).toLocaleDateString("zh-CN")}
+          </h2>
           {selected !== null && (
             <button onClick={() => setSelected(null)}>显示全部</button>
           )}
@@ -229,9 +249,13 @@ export function UsageView({ records }: { records: UsageRow[] }) {
                   row.knowledge?.outputTokens ?? row.usage?.output_tokens;
                 return (
                   <tr key={row.id}>
-                    <th scope="row">{row.title}</th>
+                    <th scope="row" title={row.title}>
+                      {row.title}
+                    </th>
                     <td>{date(row.createdAt)}</td>
-                    <td>{row.knowledge ? "—" : time(row.durationMs)}</td>
+                    <td>
+                      {row.knowledge ? "—" : durationClock(row.durationMs)}
+                    </td>
                     <td>
                       <UsageTokens value={input} />
                     </td>
@@ -263,7 +287,7 @@ export function UsageView({ records }: { records: UsageRow[] }) {
             </tbody>
           </table>
           {!rows.length && (
-            <div className="records-empty">这段时间还没有用量记录</div>
+            <div className="records-empty">当天没有用量记录</div>
           )}
         </div>
       </section>

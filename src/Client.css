@@ -3995,6 +3995,7 @@ body.caption-surface #root {
 .usage-cost-table th,
 .usage-cost-table td {
   white-space: nowrap;
+  padding-inline: clamp(7px, 1vw, 14px);
 }
 
 .usage-cost-table thead th {
@@ -4003,6 +4004,10 @@ body.caption-surface #root {
 }
 
 .usage-cost-table tbody th {
+  min-width: 120px;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   width: 100%;
   font-weight: 500;
 }
@@ -4028,12 +4033,12 @@ body.caption-surface #root {
   min-height: 0;
   padding-top: clamp(12px, 3vh, 28px);
   padding-bottom: clamp(10px, 2vh, 20px);
-  overflow: hidden;
+  overflow: auto;
 }
 
 .usage-dashboard {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: clamp(9px, 1.7vh, 18px);
   width: 100%;
@@ -4141,7 +4146,7 @@ body.caption-surface #root {
 
 .usage-dashboard .record-costs {
   display: flex;
-  flex: 1;
+  flex: 1 0 220px;
   flex-direction: column;
   min-height: 0;
   margin: 0;
@@ -4158,11 +4163,10 @@ body.caption-surface #root {
 }
 
 .usage-cost-table {
-  flex: 1;
+  flex: 1 1 0px;
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  overscroll-behavior: contain;
 }
 
 .usage-cost-table thead th {
@@ -4176,23 +4180,22 @@ body.caption-surface #root {
   margin: 0;
 }
 
-@media (max-width: 720px) {
-  .usage-shell {
-    height: auto;
-    overflow: visible;
-  }
+.usage-empty {
+  margin: auto;
+  padding: 36px 12px;
+  text-align: center;
+  color: var(--muted);
+}
 
-  .native-usage-main {
-    overflow: visible;
-  }
+.usage-empty h2 {
+  margin: 14px 0 6px;
+  font-size: 18px;
+  color: #252727;
+}
 
-  .usage-charts {
-    grid-template-columns: 1fr;
-  }
-
-  .usage-cost-table {
-    max-height: 45dvh;
-  }
+.usage-empty p {
+  margin: 0;
+  font-size: 13px;
 }
 
 .caption-surface .native-caption-window {

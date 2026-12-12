@@ -59,6 +59,7 @@ export function Workspace() {
   const [learned, setLearned] = useState<LearnedTerm[]>([]);
   const [meetingTopic, setMeetingTopic] = useState("");
   const recordRequest = useRef(0);
+  const [settingsTab, setSettingsTab] = useState("general");
   const { page, navigate: setPage } = useHashNavigation(() => {
     recordRequest.current += 1;
     setRecord(null);
@@ -359,7 +360,8 @@ export function Workspace() {
     }
   }
 
-  const nav = (p: string) => {
+  const nav = (p: string, tab = "general") => {
+    setSettingsTab(tab);
     recordRequest.current += 1;
     setPage(p);
     setRecord(null);
@@ -478,7 +480,7 @@ export function Workspace() {
                     <button
                       type="button"
                       className="home-route-chip"
-                      onClick={() => nav("settings")}
+                      onClick={() => nav("settings", "language")}
                     >
                       自动识别 → {languageName(settings.targetLanguage)} ·{" "}
                       {providerLabel}
@@ -562,7 +564,7 @@ export function Workspace() {
                           ? nav("session")
                           : keys[settings.provider]
                             ? setConsent(true)
-                            : nav("settings")
+                            : nav("settings", "connection")
                       }
                     >
                       {active ? (
@@ -647,7 +649,7 @@ export function Workspace() {
                   onPause={() => void pauseMeeting()}
                   onStop={() => void stop()}
                   onOverlay={() => void overlay().catch(fail)}
-                  onSettings={() => nav("settings")}
+                  onSettings={() => nav("settings", "connection")}
                 />
               )}
               {page === "records" && (
@@ -701,6 +703,7 @@ export function Workspace() {
                     <p role="alert">配置加载失败，请重新启动应用重试。</p>
                   ) : (
                     <ProductSettings
+                      initialTab={settingsTab}
                       settings={settings}
                       setSettings={setSettings}
                       keys={keys}
@@ -734,7 +737,7 @@ export function Workspace() {
                   active={active}
                   fail={fail}
                   onGenerating={setGenerating}
-                  openSettings={() => nav("settings")}
+                  openSettings={() => nav("settings", "connection")}
                   learned={learned}
                   settings={settings}
                   onSettings={setSettings}
