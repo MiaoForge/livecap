@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Pencil } from "lucide-react";
 import type { CaptionSegment } from "../../domain/captions";
-import type { RecordLanguage } from "../../domain/recordSearch";
+import type { RecordLanguage, searchRecord } from "../../domain/recordSearch";
 import type { timedSentences } from "../../domain/recordSentences";
 import { time } from "../../lib/format";
 
@@ -11,18 +11,20 @@ type Props = {
   translation?: CaptionSegment;
   language: RecordLanguage;
   sentences: ReturnType<typeof timedSentences>;
+  active: boolean;
   activeSentence: number;
   audioAvailable: boolean;
   seek: (ms: number) => void;
   edit: (draft: { id: string; text: string; speaker: string }) => void;
 };
 
-export const RecordParagraph = memo(function RecordParagraph({
+const RecordParagraph = memo(function RecordParagraph({
   source,
   index,
   translation,
   language,
   sentences,
+  active,
   activeSentence,
   audioAvailable,
   seek,
@@ -47,7 +49,11 @@ export const RecordParagraph = memo(function RecordParagraph({
   }
   const stamp = time(source.startMs ?? 0);
   return (
-    <article id={"record-segment-" + index}>
+    <article
+      id={"record-segment-" + index}
+      className={active ? "playing" : undefined}
+      aria-current={active || undefined}
+    >
       <header>
         <span>◉ {source.speaker ? "说话人 " + source.speaker : "发言者"}</span>
         <button
@@ -80,5 +86,48 @@ export const RecordParagraph = memo(function RecordParagraph({
         </p>
       )}
     </article>
+  );
+});
+
+type ListProps = Pick<Props, "language" | "audioAvailable" | "seek" | "edit"> &
+  ReturnType<typeof searchRecord> & {
+    sentenceGroups: Props["sentences"][];
+    currentIndex: number;
+    currentSentence: number;
+  };
+
+const noSentences: Props["sentences"] = [];
+
+export const RecordParagraphs = memo(function RecordParagraphs({
+  rows,
+  independent,
+  sentenceGroups,
+  currentIndex,
+  currentSentence,
+  ...controls
+}: ListProps) {
+  return (
+    <>
+      {rows.map(({ source, index, translation }) => (
+        <RecordParagraph
+          key={source.id}
+          source={source}
+          index={index}
+          translation={translation}
+          sentences={sentenceGroups[index] ?? noSentences}
+          active={index === currentIndex}
+          activeSentence={index === currentIndex ? currentSentence : -1}
+          {...controls}
+        />
+      ))}
+      {independent.length > 0 && (
+        <section>
+          <h3>译文</h3>
+          {independent.map((t) => (
+            <p key={t.id}>{t.text}</p>
+          ))}
+        </section>
+      )}
+    </>
   );
 });

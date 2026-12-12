@@ -26,11 +26,14 @@ import {
   correctedSource,
   recordTranscript,
 } from "../../domain/recordTranscript";
-import { RecordParagraph } from "./RecordParagraph";
+import { RecordParagraphs } from "./RecordParagraph";
 import { RecordingDownload } from "./RecordingDownload";
 import { setMediaSpeed } from "./mediaSpeed";
 import { usePcmPlayback } from "./usePcmPlayback";
-import { timedSentences } from "../../domain/recordSentences";
+import {
+  createPlaybackIndex,
+  timedSentences,
+} from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
 import { MeetingDiagram } from "../../components/MeetingDiagram";
@@ -145,8 +148,11 @@ export function RecordView({
     [replayed, r.segmentEdits, r.transcriptText, r.legacyContent],
   );
   const { rows, independent } = useMemo(
-    () => searchRecord(originals, translations, language, search),
-    [originals, translations, language, search],
+    () =>
+      plainText
+        ? { rows: [], independent: [] }
+        : searchRecord(originals, translations, language, search),
+    [plainText, originals, translations, language, search],
   );
   const audioUrl = useMemo(() => {
     if (!r.audioAvailable || fallback) return "";
@@ -265,12 +271,15 @@ export function RecordView({
     },
     [r.audioAvailable, playMedia, fallback, playing, playSamples, rate],
   );
-  function listenFromCitation(ms: number) {
-    setLanguage((value) => (value === "translation" ? "original" : value));
-    setSearch("");
-    setCitationJump((value) => value + 1);
-    seek(ms, true);
-  }
+  const listenFromCitation = useCallback(
+    (ms: number) => {
+      setLanguage((value) => (value === "translation" ? "original" : value));
+      setSearch("");
+      setCitationJump((value) => value + 1);
+      seek(ms, true);
+    },
+    [seek],
+  );
   const visibleText = useMemo(
     () => (plainText ? searchRecordText(transcript, search) : ""),
     [plainText, transcript, search],
@@ -278,23 +287,21 @@ export function RecordView({
   const noMatches = plainText
     ? !visibleText
     : !rows.length && !independent.length;
+  const showSource = !plainText && language !== "translation";
   const sentenceGroups = useMemo(
     () =>
-      originals.map((segment) =>
-        timedSentences(segment.text, segment.startMs, segment.endMs),
-      ),
-    [originals],
+      showSource
+        ? originals.map((segment) =>
+            timedSentences(segment.text, segment.startMs, segment.endMs),
+          )
+        : [],
+    [originals, showSource],
   );
-  const currentIndex = originals.reduce(
-    (last, segment, index) =>
-      segment.startMs != null &&
-      segment.endMs != null &&
-      segment.startMs <= position &&
-      position < segment.endMs
-        ? index
-        : last,
-    -1,
+  const findParagraph = useMemo(
+    () => createPlaybackIndex(plainText || !r.audioAvailable ? [] : originals),
+    [originals, plainText, r.audioAvailable],
   );
+  const currentIndex = findParagraph(position);
   const currentSentence =
     sentenceGroups[currentIndex]?.findIndex(
       (sentence) =>
@@ -614,7 +621,7 @@ export function RecordView({
                     plain={readView === "plain"}
                     text={
                       tab === "overview" && readView !== "plain"
-                        ? r.notes.split("\n").slice(0, 18).join("\n")
+                        ? r.notes.split("\n", 18).join("\n")
                         : r.notes
                     }
                     seek={r.audioAvailable ? listenFromCitation : undefined}
@@ -859,30 +866,17 @@ export function RecordView({
                 ) : plainText ? (
                   <pre>{visibleText}</pre>
                 ) : (
-                  rows.map(({ source, index, translation }) => (
-                    <RecordParagraph
-                      key={source.id}
-                      source={source}
-                      index={index}
-                      translation={translation}
-                      language={language}
-                      sentences={sentenceGroups[index]}
-                      activeSentence={
-                        index === currentIndex ? currentSentence : -1
-                      }
-                      audioAvailable={r.audioAvailable}
-                      seek={seek}
-                      edit={setSegmentEdit}
-                    />
-                  ))
-                )}
-                {!editingTranscript && !plainText && independent.length > 0 && (
-                  <section>
-                    <h3>译文</h3>
-                    {independent.map((t) => (
-                      <p key={t.id}>{t.text}</p>
-                    ))}
-                  </section>
+                  <RecordParagraphs
+                    rows={rows}
+                    independent={independent}
+                    language={language}
+                    sentenceGroups={sentenceGroups}
+                    currentIndex={currentIndex}
+                    currentSentence={currentSentence}
+                    audioAvailable={r.audioAvailable}
+                    seek={seek}
+                    edit={setSegmentEdit}
+                  />
                 )}
               </div>
             </section>

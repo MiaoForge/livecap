@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
+import type { TranscriptFrame } from "../../domain/captions";
 import { RecordView } from "./RecordView";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -9,7 +10,10 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
 
-function render(audioAvailable: boolean) {
+function render(
+  audioAvailable: boolean,
+  transcriptEvents: TranscriptFrame[] = [],
+) {
   return renderToStaticMarkup(
     <RecordView
       record={{
@@ -23,7 +27,7 @@ function render(audioAvailable: boolean) {
         error: null,
         usage: null,
         notes: "",
-        transcriptEvents: [],
+        transcriptEvents,
         legacyContent: null,
       }}
       onBack={vi.fn()}
@@ -48,4 +52,24 @@ it("omits the stream and download for a text-only record", () => {
   expect(html).not.toContain("<audio");
   expect(html).not.toContain("↓ 下载");
   expect(html).toContain("此记录没有音频");
+});
+
+it("marks the current paragraph and sentence only for playable records", () => {
+  const events = [
+    {
+      session_id: "meeting",
+      finished: true,
+      tokens: [
+        { text: "Hello. Next.", is_final: true, start_ms: 0, end_ms: 5000 },
+      ],
+    },
+  ];
+  const html = render(true, events);
+  expect(html).toContain('class="playing" aria-current="true"');
+  expect(html).toContain('class="record-sentence-active">Hello.');
+  expect(html).toContain('data-record-sentence="0-1">Next.');
+  const textOnly = render(false, events);
+  expect(textOnly).toContain("Next.");
+  expect(textOnly).not.toContain("record-sentence-active");
+  expect(textOnly).not.toContain('aria-current="true"');
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { ReactNode } from "react";
 import { time } from "../lib/format";
 
@@ -119,7 +119,7 @@ function CitationGroup({
   );
 }
 
-export function NotesDocument({
+export const NotesDocument = memo(function NotesDocument({
   text,
   seek,
   seekLabel = "回听",
@@ -228,4 +228,4 @@ export function NotesDocument({
       ))}
     </div>
   );
-}
+});
