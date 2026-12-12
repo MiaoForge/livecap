@@ -2,8 +2,8 @@ use crate::{
     commands::shell::open_shell_item,
     openai_responses, record_ai,
     records::{
-        self, AudioChunk, RecordDetail, RecordPatch, RecordSummary,
-        RecordingsDirectory, StorageInfo, UsageEntry,
+        self, RecordDetail, RecordPatch, RecordSummary, RecordingsDirectory,
+        StorageInfo, UsageEntry,
     },
     session,
     storage::{KnowledgeUsageEntry, Storage},
@@ -83,11 +83,12 @@ pub async fn read_record_audio(
     id: i64,
     offset: u64,
     length: usize,
-) -> Result<AudioChunk, String> {
+) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let name = app.state::<Storage>().record_audio_file(id)?;
         let directory = &app.state::<RecordingsDirectory>().0;
         records::read_audio(directory, &name, offset, length)
+            .map(tauri::ipc::Response::new)
     })
     .await
     .map_err(|_| "无法读取录音文件。".to_string())?

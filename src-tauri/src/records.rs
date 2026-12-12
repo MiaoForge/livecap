@@ -3,7 +3,6 @@ use crate::{
     transcript::{Provider, StreamEvent, TranscriptEvent},
     usage::Snapshot,
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -380,14 +379,6 @@ impl WavWriter {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioChunk {
-    data: String,
-    total_bytes: u64,
-    mime_type: &'static str,
-}
-
 pub fn delete_audio(directory: &Path, name: &str) -> Result<(), String> {
     let id = wav_id(name).ok_or("该记录的录音文件名无效。")?;
     match std::fs::remove_file(directory.join(format!("{id}.wav"))) {
@@ -402,7 +393,7 @@ pub fn read_audio(
     name: &str,
     offset: u64,
     length: usize,
-) -> Result<AudioChunk, String> {
+) -> Result<Vec<u8>, String> {
     let invalid = "该记录的录音文件不可用。";
     let id = wav_id(name).ok_or(invalid)?;
     let mut file =
@@ -414,11 +405,7 @@ pub fn read_audio(
     file.seek(SeekFrom::Start(offset)).map_err(|_| invalid)?;
     let mut bytes = vec![0; length.min((total_bytes - offset) as usize)];
     file.read_exact(&mut bytes).map_err(|_| invalid)?;
-    Ok(AudioChunk {
-        data: STANDARD.encode(bytes),
-        total_bytes,
-        mime_type: "audio/wav",
-    })
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -480,10 +467,8 @@ mod tests {
         writer.append(&[3, 4].repeat(2_400)).unwrap();
         let artifact = writer.finish().unwrap().unwrap();
         assert_eq!(artifact.duration_ms, 200);
-        let first = read_audio(&directory, &artifact.file_name, 0, 46).unwrap();
-        let bytes = STANDARD.decode(first.data).unwrap();
-        assert_eq!(first.total_bytes, 9_644);
-        assert_eq!(first.mime_type, "audio/wav");
+        let bytes = read_audio(&directory, &artifact.file_name, 0, 46).unwrap();
+        assert_eq!(bytes.len(), 46);
         assert_eq!(&bytes[..4], b"RIFF");
         assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 9_636);
         assert_eq!(&bytes[8..12], b"WAVE");
@@ -498,7 +483,14 @@ mod tests {
         assert_eq!(&bytes[44..46], &[1, 2]);
         let tail =
             read_audio(&directory, &artifact.file_name, 9_642, 10).unwrap();
-        assert_eq!(STANDARD.decode(tail.data).unwrap(), [3, 4]);
+        assert_eq!(tail, [3, 4]);
+        assert!(
+            read_audio(&directory, &artifact.file_name, 9_644, 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(read_audio(&directory, &artifact.file_name, 9_645, 1).is_err());
+        assert!(read_audio(&directory, &artifact.file_name, 0, 0).is_err());
         assert!(read_audio(&directory, "../external.wav", 0, 1).is_err());
         assert!(
             read_audio(&directory, &artifact.file_name, 0, MAX_AUDIO_CHUNK + 1)

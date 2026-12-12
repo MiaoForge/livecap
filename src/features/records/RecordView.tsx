@@ -22,7 +22,7 @@ import {
   type RecordLanguage,
 } from "../../domain/recordSearch";
 import { RecordParagraph } from "./RecordParagraph";
-import { audioBytes } from "./audioBytes";
+import { loadRecording } from "./audioBytes";
 import { timedSentences } from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
@@ -64,7 +64,9 @@ export function RecordView({
     [editing, setEditing] = useState(false),
     [title, setTitle] = useState(r.title),
     [audioUrl, setAudioUrl] = useState(""),
-    [loading, setLoading] = useState(false),
+    [audioProgress, setAudioProgress] = useState(0),
+    [audioFailed, setAudioFailed] = useState(false),
+    [audioAttempt, setAudioAttempt] = useState(0),
     [playing, setPlaying] = useState(false),
     [position, setPosition] = useState(0),
     [rate, setRate] = useState(1),
@@ -147,40 +149,38 @@ export function RecordView({
     [originals, translations, language, search],
   );
   useEffect(() => {
-    let disposed = false,
-      url = "";
     if (!r.audioAvailable) return;
-    setLoading(true);
-    void (async () => {
-      const chunks: BlobPart[] = [];
-      let offset = 0,
-        total = 1;
-      while (offset < total) {
-        const result = await api<{ data: string; totalBytes: number }>(
-          "read_record_audio",
-          { id: r.id, offset, length: 1024 * 1024 },
-        );
-        if (disposed) return;
-        const bytes = audioBytes(result.data);
-        if (!bytes.length) throw Error("录音读取不完整");
-        chunks.push(bytes);
-        offset += bytes.length;
-        total = result.totalBytes;
-      }
-      url = URL.createObjectURL(new Blob(chunks, { type: "audio/wav" }));
-      if (!disposed) setAudioUrl(url);
-    })()
-      .catch((error) => {
-        if (!disposed) fail(error);
+    const controller = new AbortController();
+    let url: string | undefined;
+    setAudioUrl("");
+    setAudioProgress(0);
+    setAudioFailed(false);
+    void loadRecording(
+      (offset, length) =>
+        api<ArrayBuffer | number[]>("read_record_audio", {
+          id: r.id,
+          offset,
+          length,
+        }),
+      controller.signal,
+      setAudioProgress,
+    )
+      .then((blob) => {
+        if (!blob || controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setAudioUrl(url);
       })
-      .finally(() => {
-        if (!disposed) setLoading(false);
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        pendingSeek.current = null;
+        setAudioFailed(true);
+        fail(error);
       });
     return () => {
-      disposed = true;
+      controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [r.id]);
+  }, [r.id, r.audioAvailable, audioAttempt]);
   const save = async (patch: Record<string, unknown>) => {
     try {
       onChange(await api<RecordDetail>("update_record", { id: r.id, patch }));
@@ -195,8 +195,9 @@ export function RecordView({
     (ms: number, play = false) => {
       if (!r.audioAvailable) return;
       setCompare(true);
+      if (audioFailed) setAudioAttempt((value) => value + 1);
       const player = audio.current;
-      if (player && player.readyState > 0) {
+      if (!audioFailed && player && player.readyState > 0) {
         player.currentTime = ms / 1000;
         setPosition(ms);
         if (play) void player.play().catch(fail);
@@ -204,7 +205,7 @@ export function RecordView({
         pendingSeek.current = { ms, play };
       }
     },
-    [r.audioAvailable, fail],
+    [r.audioAvailable, audioFailed, fail],
   );
   function listenFromCitation(ms: number) {
     setLanguage((value) => (value === "translation" ? "original" : value));
@@ -313,7 +314,13 @@ export function RecordView({
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onError={() => fail("无法播放这条录音。")}
+        onError={() => {
+          if (!audioUrl) return;
+          pendingSeek.current = null;
+          setPlaying(false);
+          setAudioFailed(true);
+          fail("无法播放这条录音。");
+        }}
       />
       <header className="native-record-heading">
         <button
@@ -583,11 +590,20 @@ export function RecordView({
                     <AudioLines /> 会话录音
                   </b>
                   <small>
-                    {loading
-                      ? "正在加载…"
-                      : r.audioAvailable
-                        ? "本地录音"
-                        : "此记录没有音频"}
+                    {!r.audioAvailable ? (
+                      "此记录没有音频"
+                    ) : audioFailed ? (
+                      <button
+                        className="ghost"
+                        onClick={() => setAudioAttempt((value) => value + 1)}
+                      >
+                        重新加载录音
+                      </button>
+                    ) : audioUrl ? (
+                      "本地录音"
+                    ) : (
+                      `正在加载… ${audioProgress}%`
+                    )}
                   </small>
                 </div>
                 <input
@@ -597,12 +613,12 @@ export function RecordView({
                   max={Math.max(r.durationMs, 1)}
                   value={position}
                   onChange={(e) => seek(Number(e.target.value))}
-                  disabled={!audioUrl}
+                  disabled={!audioUrl || audioFailed}
                 />
                 <div className="audio-controls">
                   <button
                     aria-label={playing ? "暂停录音" : "播放录音"}
-                    disabled={!audioUrl}
+                    disabled={!audioUrl || audioFailed}
                     onClick={() => {
                       if (audio.current) {
                         if (playing) audio.current.pause();
