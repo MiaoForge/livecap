@@ -1,11 +1,5 @@
 export type StartupResource =
-  | "settings"
-  | "openaiKey"
-  | "sonioxKey"
-  | "libraries"
-  | "records"
-  | "usage"
-  | "knowledgeUsage";
+  "settings" | "openaiKey" | "sonioxKey" | "libraries";
 
 export async function loadStartupResources<
   T extends Record<string, () => Promise<unknown>>,

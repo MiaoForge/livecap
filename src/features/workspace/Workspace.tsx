@@ -13,13 +13,11 @@ import { api, defaults, desktop } from "../../api/client";
 import type {
   Knowledge,
   KnowledgeLibrary,
-  KnowledgeUsageEntry,
   LiveSummary,
   RecordDetail,
   RecordSummary,
   Settings,
   Usage,
-  UsageEntry,
 } from "../../api/client";
 import { applyCaptionFrame, createCaptionState } from "../../domain/captions";
 import type { TranscriptFrame } from "../../domain/captions";
@@ -45,6 +43,7 @@ import { RecordList } from "../records/RecordList";
 import { RecordView, type SummaryStatus } from "../records/RecordView";
 import { ProductSettings, languageName } from "../settings/ProductSettings";
 import { Onboarding } from "./Onboarding";
+import { useWorkspaceData } from "./useWorkspaceData";
 import { UsageDashboard } from "../usage/UsageView";
 
 export function Workspace() {
@@ -59,10 +58,6 @@ export function Workspace() {
   }, [mode]);
   const [learned, setLearned] = useState<LearnedTerm[]>([]);
   const [meetingTopic, setMeetingTopic] = useState("");
-  const [usageEntries, setUsageEntries] = useState<UsageEntry[]>([]);
-  const [knowledgeUsage, setKnowledgeUsage] = useState<KnowledgeUsageEntry[]>(
-    [],
-  );
   const recordRequest = useRef(0);
   const { page, navigate: setPage } = useHashNavigation(() => {
     recordRequest.current += 1;
@@ -76,8 +71,13 @@ export function Workspace() {
   const [status, setStatus] = useState<SessionStatus>({ state: "idle" }),
     [captions, setCaptions] = useState(createCaptionState),
     [usage, setUsage] = useState<Usage | null>(null),
-    [records, setRecords] = useState<RecordSummary[]>([]),
     [record, setRecord] = useState<RecordDetail | null>(null);
+  const {
+    archive,
+    usage: history,
+    removeRecord,
+  } = useWorkspaceData(page === "usage" && !record);
+  const records = archive.data ?? [];
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
   const [libraryId, setLibraryId] = useState<string | null>(null);
   const selectedLibrary =
@@ -104,10 +104,12 @@ export function Workspace() {
   function requestDeleteRecord(item: RecordSummary) {
     setDeleteRecord(item);
   }
+  const detailRequest = useRef(0);
   const openRecordId = useRef<number | null>(null);
   useEffect(() => {
     openRecordId.current = record?.id ?? null;
-  }, [record]);
+    detailRequest.current++;
+  }, [record?.id]);
   const [summaryStatus, setSummaryStatus] = useState<
     Record<number, SummaryStatus>
   >({});
@@ -139,16 +141,6 @@ export function Workspace() {
       fail(error);
     }
   }
-  async function refresh() {
-    const [r, u, k] = await Promise.all([
-      api<RecordSummary[]>("list_records"),
-      api<UsageEntry[]>("list_usage"),
-      api<KnowledgeUsageEntry[]>("list_knowledge_usage"),
-    ]);
-    setRecords(r);
-    setUsageEntries(u);
-    setKnowledgeUsage(k);
-  }
   useEffect(() => {
     if (!desktop) {
       setReady(true);
@@ -175,8 +167,6 @@ export function Workspace() {
         )
           setCaptions(createCaptionState());
         if (e.payload.message) notify(e.payload.message);
-        if (["idle", "error"].includes(e.payload.state))
-          void refresh().catch(fail);
       }),
       listen<TranscriptFrame>("transcript", (e) =>
         setCaptions((c) => applyCaptionFrame(c, e.payload)),
@@ -196,14 +186,18 @@ export function Workspace() {
         notify(e.payload, "warning"),
       ),
       listen<{ id: number }>("records-updated", (event) => {
-        void refresh().catch(fail);
+        archive.invalidate();
         const id = event.payload.id;
-        if (openRecordId.current === id)
-          void api<RecordDetail>("get_record", { id })
-            .then((next) =>
-              setRecord((current) => (current?.id === id ? next : current)),
-            )
-            .catch(fail);
+        if (openRecordId.current !== id) return;
+        const request = ++detailRequest.current;
+        void api<RecordDetail>("get_record", { id })
+          .then((next) => {
+            if (request !== detailRequest.current) return;
+            setRecord((current) => (current?.id === id ? next : current));
+          })
+          .catch((error) => {
+            if (request === detailRequest.current) fail(error);
+          });
       }),
       listen<SummaryStatus & { id: number }>(
         "record-summary-status",
@@ -212,7 +206,7 @@ export function Workspace() {
           setSummaryStatus((current) => ({ ...current, [id]: summary }));
         },
       ),
-      listen("usage-updated", () => void refresh().catch(fail)),
+      listen("usage-updated", history.invalidate),
       listen<string>("knowledge-learning", (e) => notify(e.payload, "info")),
       listen("knowledge-updated", () => void refreshLibraries().catch(fail)),
       listen(
@@ -229,9 +223,6 @@ export function Workspace() {
       openaiKey: () => api<boolean>("has_api_key", { provider: "openai" }),
       sonioxKey: () => api<boolean>("has_api_key", { provider: "soniox" }),
       libraries: () => api<KnowledgeLibrary[]>("list_knowledge_libraries"),
-      records: () => api<RecordSummary[]>("list_records"),
-      usage: () => api<UsageEntry[]>("list_usage"),
-      knowledgeUsage: () => api<KnowledgeUsageEntry[]>("list_knowledge_usage"),
     }).then((results) => {
       if (disposed) return;
       const failures = (Object.keys(results) as StartupResource[]).filter(
@@ -252,12 +243,6 @@ export function Workspace() {
         setLibraries(results.libraries.value);
         setLibraryId(results.libraries.value[0]?.id ?? null);
       }
-      if (results.records.status === "fulfilled")
-        setRecords(results.records.value);
-      if (results.usage.status === "fulfilled")
-        setUsageEntries(results.usage.value);
-      if (results.knowledgeUsage.status === "fulfilled")
-        setKnowledgeUsage(results.knowledgeUsage.value);
       if (failures.length) notify("部分数据加载失败，请查看对应页面并重试。");
       setReady(true);
     });
@@ -347,12 +332,11 @@ export function Workspace() {
     setDeletingRecord(true);
     try {
       await api("delete_record", { id: deleteRecord.id });
-      setRecords((current) => current.filter((r) => r.id !== deleteRecord.id));
+      removeRecord(deleteRecord.id);
       setRecord((current) =>
         current?.id === deleteRecord.id ? null : current,
       );
       setDeleteRecord(null);
-      await refresh();
     } catch (e) {
       fail(e);
     } finally {
@@ -412,6 +396,14 @@ export function Workspace() {
       />
     );
   }
+  const archiveError = archive.failed && (
+    <p role="alert">
+      记录加载失败。{archive.data && "当前显示上次加载的记录。"}
+      <button className="ghost" onClick={archive.invalidate}>
+        重试
+      </button>
+    </p>
+  );
   const providerLabel = settings.provider === "openai" ? "OpenAI" : "Soniox";
   const providerConnected = Boolean(keys[settings.provider]);
   return (
@@ -470,8 +462,9 @@ export function Workspace() {
               onBack={() => setRecord(null)}
               onDelete={() => requestDeleteRecord(record)}
               onChange={(r) => {
-                setRecord(r);
-                void refresh();
+                if (openRecordId.current === r.id) detailRequest.current++;
+                setRecord((current) => (current?.id === r.id ? r : current));
+                archive.invalidate();
               }}
               fail={fail}
             />
@@ -599,7 +592,7 @@ export function Workspace() {
                                 : ""}
                     </small>
                   </section>
-                  {records.length > 0 && (
+                  {(records.length > 0 || archive.failed) && (
                     <section className="home-recent">
                       <div className="heading-row">
                         <h2>最近记录</h2>
@@ -610,9 +603,8 @@ export function Workspace() {
                           查看全部
                         </button>
                       </div>
-                      {failed("records") ? (
-                        <p role="alert">记录加载失败，请重启应用。</p>
-                      ) : (
+                      {archiveError}
+                      {records.length > 0 && (
                         <RecordList
                           records={records.slice(0, 3)}
                           open={openRecord}
@@ -668,9 +660,11 @@ export function Workspace() {
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </div>
-                  {failed("records") ? (
-                    <p role="alert">记录加载失败，请重新启动应用重试。</p>
-                  ) : (
+                  {archiveError}
+                  {desktop && !archive.data && !archive.failed && (
+                    <p role="status">正在读取会议记录…</p>
+                  )}
+                  {(!desktop || archive.data) && (
                     <RecordList
                       records={records}
                       search={{ query, clear: () => setQuery("") }}
@@ -685,16 +679,28 @@ export function Workspace() {
                 </>
               )}
 
-              {page === "usage" &&
-                (failed("usage") || failed("knowledgeUsage") ? (
-                  <p role="alert">用量数据加载失败，请重新启动应用重试。</p>
-                ) : (
-                  <UsageDashboard
-                    sessions={usageEntries}
-                    knowledge={knowledgeUsage}
-                    records={records}
-                  />
-                ))}
+              {page === "usage" && (
+                <>
+                  {history.failed && (
+                    <p role="alert">
+                      用量加载失败。{history.data && "当前显示上次加载的数据。"}
+                      <button className="ghost" onClick={history.invalidate}>
+                        重试
+                      </button>
+                    </p>
+                  )}
+                  {desktop && !history.data && !history.failed && (
+                    <p role="status">正在读取用量…</p>
+                  )}
+                  {(!desktop || history.data) && (
+                    <UsageDashboard
+                      sessions={history.data?.sessions ?? []}
+                      knowledge={history.data?.knowledge ?? []}
+                      records={records}
+                    />
+                  )}
+                </>
+              )}
               {page === "settings" && (
                 <>
                   <h1>设置</h1>
