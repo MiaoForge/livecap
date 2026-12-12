@@ -394,11 +394,26 @@ pub fn read_audio(
     offset: u64,
     length: usize,
 ) -> Result<Vec<u8>, String> {
+    let (file, size) = open_audio(directory, name)?;
+    read_audio_range(file, size, offset, length)
+}
+
+pub fn open_audio(directory: &Path, name: &str) -> Result<(File, u64), String> {
     let invalid = "该记录的录音文件不可用。";
     let id = wav_id(name).ok_or(invalid)?;
-    let mut file =
+    let file =
         File::open(directory.join(format!("{id}.wav"))).map_err(|_| invalid)?;
-    let total_bytes = file.metadata().map_err(|_| invalid)?.len();
+    let size = file.metadata().map_err(|_| invalid)?.len();
+    Ok((file, size))
+}
+
+pub fn read_audio_range(
+    mut file: File,
+    total_bytes: u64,
+    offset: u64,
+    length: usize,
+) -> Result<Vec<u8>, String> {
+    let invalid = "该记录的录音文件不可用。";
     if offset > total_bytes || !(1..=MAX_AUDIO_CHUNK).contains(&length) {
         return Err("录音读取范围无效。".into());
     }

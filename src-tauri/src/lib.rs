@@ -12,6 +12,7 @@ mod luna;
 mod openai;
 mod openai_responses;
 mod record_ai;
+mod recording_stream;
 mod records;
 mod session;
 mod soniox;
@@ -33,6 +34,10 @@ use tauri::{Manager, WindowEvent};
 pub fn run() {
     tls::initialize();
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(
+            "recording",
+            recording_stream::handle,
+        )
         .manage(Sessions::default())
         .manage(Generation::default())
         .setup(|app| {
