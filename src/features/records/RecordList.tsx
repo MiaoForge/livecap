@@ -4,19 +4,25 @@ import { date, time } from "../../lib/format";
 
 export function RecordList({
   records,
+  search,
   open,
   onDelete,
   onStart,
 }: {
+  search?: { query: string; clear: () => void };
   onStart: () => void;
   onDelete: (record: RecordSummary) => void;
   records: RecordSummary[];
   open: (id: number) => void;
 }) {
+  const needle = search?.query.trim().toLowerCase();
+  const visible = needle
+    ? records.filter((r) => r.title.toLowerCase().includes(needle))
+    : records;
   return (
     <div className="document-list">
-      {records.length ? (
-        records.map((r) => (
+      {visible.length ? (
+        visible.map((r) => (
           <div className="document-row" key={r.id}>
             <button className="document-card" onClick={() => open(r.id)}>
               <div className="document-icon">
@@ -48,6 +54,14 @@ export function RecordList({
             </button>
           </div>
         ))
+      ) : records.length && search ? (
+        <div className="records-empty">
+          <FileText />
+          <h2 role="status">没有匹配的会议记录</h2>
+          <button className="primary" onClick={search.clear}>
+            清除搜索
+          </button>
+        </div>
       ) : (
         <div className="records-empty">
           <FileText />

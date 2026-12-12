@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -16,7 +16,13 @@ import {
 import { api } from "../../api/client";
 import type { RecordDetail } from "../../api/client";
 import { replayCaptionFrames, exportCaptions } from "../../domain/captions";
-import type { CaptionSegment } from "../../domain/captions";
+import {
+  searchRecord,
+  searchRecordText,
+  type RecordLanguage,
+} from "../../domain/recordSearch";
+import { RecordParagraph } from "./RecordParagraph";
+import { audioBytes } from "./audioBytes";
 import { timedSentences } from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
@@ -52,7 +58,7 @@ export function RecordView({
       speaker: string;
     } | null>(null);
   const [tab, setTab] = useState("minutes"),
-    [language, setLanguage] = useState("original"),
+    [language, setLanguage] = useState<RecordLanguage>("original"),
     [search, setSearch] = useState(""),
     [notes, setNotes] = useState(r.notes || ""),
     [editing, setEditing] = useState(false),
@@ -136,26 +142,17 @@ export function RecordView({
     () => c.confirmed.filter((s) => s.lane === "translation"),
     [c],
   );
-  const translationsBySource = useMemo(() => {
-    const bySourceId = new Map<string, CaptionSegment>();
-    const byProviderId = new Map<string, CaptionSegment>();
-    for (const seg of translations) {
-      if (seg.externalTranslation?.sourceSegmentId) {
-        bySourceId.set(seg.externalTranslation.sourceSegmentId, seg);
-      }
-      if (seg.providerItemId) {
-        byProviderId.set(seg.providerItemId, seg);
-      }
-    }
-    return { bySourceId, byProviderId };
-  }, [translations]);
+  const { rows, independent } = useMemo(
+    () => searchRecord(originals, translations, language, search),
+    [originals, translations, language, search],
+  );
   useEffect(() => {
     let disposed = false,
       url = "";
     if (!r.audioAvailable) return;
     setLoading(true);
     void (async () => {
-      const chunks: Uint8Array[] = [];
+      const chunks: BlobPart[] = [];
       let offset = 0,
         total = 1;
       while (offset < total) {
@@ -164,19 +161,18 @@ export function RecordView({
           { id: r.id, offset, length: 1024 * 1024 },
         );
         if (disposed) return;
-        const raw = atob(result.data);
-        const bytes = Uint8Array.from(raw, (x) => x.charCodeAt(0));
+        const bytes = audioBytes(result.data);
         if (!bytes.length) throw Error("录音读取不完整");
         chunks.push(bytes);
         offset += bytes.length;
         total = result.totalBytes;
       }
-      url = URL.createObjectURL(
-        new Blob(chunks as BlobPart[], { type: "audio/wav" }),
-      );
+      url = URL.createObjectURL(new Blob(chunks, { type: "audio/wav" }));
       if (!disposed) setAudioUrl(url);
     })()
-      .catch(fail)
+      .catch((error) => {
+        if (!disposed) fail(error);
+      })
       .finally(() => {
         if (!disposed) setLoading(false);
       });
@@ -195,25 +191,42 @@ export function RecordView({
       return false;
     }
   };
-  function seek(ms: number, play = false) {
-    if (!r.audioAvailable) return;
-    const player = audio.current;
-    if (player && player.readyState > 0) {
-      player.currentTime = ms / 1000;
-      setPosition(ms);
-      if (play) void player.play().catch(fail);
-    } else {
-      pendingSeek.current = { ms, play };
+  const seek = useCallback(
+    (ms: number, play = false) => {
+      if (!r.audioAvailable) return;
       setCompare(true);
-    }
-  }
+      const player = audio.current;
+      if (player && player.readyState > 0) {
+        player.currentTime = ms / 1000;
+        setPosition(ms);
+        if (play) void player.play().catch(fail);
+      } else {
+        pendingSeek.current = { ms, play };
+      }
+    },
+    [r.audioAvailable, fail],
+  );
   function listenFromCitation(ms: number) {
     setLanguage((value) => (value === "translation" ? "original" : value));
     setSearch("");
     setCitationJump((value) => value + 1);
     seek(ms, true);
   }
-  const transcript = r.transcriptText || r.legacyContent || exportCaptions(c);
+  const transcript = useMemo(
+    () => r.transcriptText || r.legacyContent || exportCaptions(c),
+    [r.transcriptText, r.legacyContent, c],
+  );
+  const plainText = Boolean(
+    r.legacyContent ||
+    (r.transcriptText && !Object.keys(r.segmentEdits || {}).length),
+  );
+  const visibleText = useMemo(
+    () => (plainText ? searchRecordText(transcript, search) : ""),
+    [plainText, transcript, search],
+  );
+  const noMatches = plainText
+    ? !visibleText
+    : !rows.length && !independent.length;
   const sentenceGroups = useMemo(
     () =>
       originals.map((segment) =>
@@ -283,6 +296,25 @@ export function RecordView({
   }
   return (
     <div className="native-record">
+      <audio
+        ref={audio}
+        src={audioUrl || undefined}
+        onLoadedMetadata={(event) => {
+          event.currentTarget.playbackRate = rate;
+          const request = pendingSeek.current;
+          if (request) {
+            pendingSeek.current = null;
+            seek(request.ms, request.play);
+          }
+        }}
+        onTimeUpdate={() =>
+          setPosition((audio.current?.currentTime || 0) * 1000)
+        }
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={() => fail("无法播放这条录音。")}
+      />
       <header className="native-record-heading">
         <button
           className="record-back"
@@ -326,7 +358,16 @@ export function RecordView({
         <button className="record-export" onClick={download}>
           <Download /> 导出
         </button>
-        <button aria-label="切换原文对照" onClick={() => setCompare(!compare)}>
+        <button
+          aria-label="切换原文对照"
+          onClick={() => {
+            if (compare) {
+              audio.current?.pause();
+              pendingSeek.current = null;
+            }
+            setCompare(!compare);
+          }}
+        >
           {compare ? "收起原文" : "显示原文"}
         </button>
       </header>
@@ -549,24 +590,6 @@ export function RecordView({
                         : "此记录没有音频"}
                   </small>
                 </div>
-                <audio
-                  ref={audio}
-                  src={audioUrl || undefined}
-                  onLoadedMetadata={() => {
-                    const request = pendingSeek.current;
-                    if (request) {
-                      pendingSeek.current = null;
-                      seek(request.ms, request.play);
-                    }
-                  }}
-                  onTimeUpdate={() =>
-                    setPosition((audio.current?.currentTime || 0) * 1000)
-                  }
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onEnded={() => setPlaying(false)}
-                  onError={() => fail("无法播放这条录音。")}
-                />
                 <input
                   aria-label="播放进度"
                   type="range"
@@ -631,18 +654,33 @@ export function RecordView({
                 >
                   校对
                 </button>
-                <select
-                  aria-label="显示语言"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                >
-                  <option value="original">原文</option>
-                  <option value="both">双语</option>
-                  <option value="translation">译文</option>
-                </select>
+                {!plainText && (
+                  <select
+                    aria-label="显示语言"
+                    value={language}
+                    onChange={(e) =>
+                      setLanguage(e.target.value as RecordLanguage)
+                    }
+                  >
+                    <option value="original">原文</option>
+                    <option value="both">双语</option>
+                    <option value="translation">译文</option>
+                  </select>
+                )}
               </div>
               <input
-                placeholder="搜索原文"
+                type="search"
+                aria-label="搜索当前显示的文本"
+                disabled={editingTranscript}
+                placeholder={
+                  plainText
+                    ? "搜索记录文本"
+                    : language === "original"
+                      ? "搜索原文"
+                      : language === "translation"
+                        ? "搜索译文"
+                        : "搜索原文或译文"
+                }
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -670,90 +708,38 @@ export function RecordView({
                       取消
                     </button>
                   </>
-                ) : (r.transcriptText &&
-                    !Object.keys(r.segmentEdits || {}).length) ||
-                  r.legacyContent ? (
-                  <pre>{transcript}</pre>
+                ) : noMatches ? (
+                  <p role="status">
+                    {search.trim()
+                      ? "没有匹配的内容"
+                      : language === "translation" && !plainText
+                        ? "暂无译文"
+                        : "暂无文本"}
+                  </p>
+                ) : plainText ? (
+                  <pre>{visibleText}</pre>
                 ) : (
-                  originals.map((s, index) => {
-                    if (!s.text.toLowerCase().includes(search.toLowerCase()))
-                      return null;
-                    const translation =
-                      translationsBySource.bySourceId.get(s.id) ??
-                      (s.providerItemId
-                        ? translationsBySource.byProviderId.get(
-                            s.providerItemId,
-                          )
-                        : undefined);
-                    return (
-                      <article id={"record-segment-" + index} key={s.id}>
-                        <header>
-                          <span>
-                            ◉ {s.speaker ? "说话人 " + s.speaker : "发言者"}
-                          </span>
-                          <button onClick={() => seek(s.startMs || 0)}>
-                            {time(s.startMs || 0)}
-                          </button>
-                          <button
-                            className="paragraph-edit"
-                            aria-label={"校对段落 " + time(s.startMs || 0)}
-                            onClick={() =>
-                              setSegmentEdit({
-                                id: s.id,
-                                text: s.text,
-                                speaker: s.speaker || "",
-                              })
-                            }
-                          >
-                            <Pencil />
-                          </button>
-                        </header>
-                        {language !== "translation" && (
-                          <p>
-                            {sentenceGroups[index].map(
-                              (sentence, sentenceIndex) => (
-                                <span
-                                  key={sentenceIndex}
-                                  data-record-sentence={`${index}-${sentenceIndex}`}
-                                  className={
-                                    index === currentIndex &&
-                                    sentenceIndex === currentSentence
-                                      ? "record-sentence-active"
-                                      : undefined
-                                  }
-                                >
-                                  {sentence.text}
-                                </span>
-                              ),
-                            )}
-                          </p>
-                        )}
-                        {language !== "original" && translation && (
-                          <p className="translated">
-                            {translation.text}
-                            <button
-                              className="paragraph-edit"
-                              aria-label="校对译文"
-                              onClick={() =>
-                                setSegmentEdit({
-                                  id: translation.id,
-                                  text: translation.text,
-                                  speaker: translation.speaker || "",
-                                })
-                              }
-                            >
-                              <Pencil />
-                            </button>
-                          </p>
-                        )}
-                      </article>
-                    );
-                  })
+                  rows.map(({ source, index, translation }) => (
+                    <RecordParagraph
+                      key={source.id}
+                      source={source}
+                      index={index}
+                      translation={translation}
+                      language={language}
+                      sentences={sentenceGroups[index]}
+                      activeSentence={
+                        index === currentIndex ? currentSentence : -1
+                      }
+                      audioAvailable={r.audioAvailable}
+                      seek={seek}
+                      edit={setSegmentEdit}
+                    />
+                  ))
                 )}
-                {r.provider === "soniox" && language !== "original" && (
+                {!editingTranscript && !plainText && independent.length > 0 && (
                   <section>
                     <h3>译文</h3>
-                    {translations.map((t) => (
+                    {independent.map((t) => (
                       <p key={t.id}>{t.text}</p>
                     ))}
                   </section>

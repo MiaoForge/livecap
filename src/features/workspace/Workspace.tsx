@@ -672,9 +672,8 @@ export function Workspace() {
                     <p role="alert">记录加载失败，请重新启动应用重试。</p>
                   ) : (
                     <RecordList
-                      records={records.filter((r) =>
-                        r.title.toLowerCase().includes(query.toLowerCase()),
-                      )}
+                      records={records}
+                      search={{ query, clear: () => setQuery("") }}
                       open={openRecord}
                       onDelete={requestDeleteRecord}
                       onStart={() => {
