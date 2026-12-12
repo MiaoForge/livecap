@@ -457,6 +457,7 @@ export function Workspace() {
           ) : record ? (
             <RecordView
               key={record.id}
+              nativePlayback={import.meta.env.LIVECAP_LINUX}
               summaryStatus={summaryStatus[record.id]}
               record={record}
               onBack={() => setRecord(null)}

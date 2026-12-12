@@ -13,9 +13,11 @@ vi.mock("@tauri-apps/api/core", () => ({
 function render(
   audioAvailable: boolean,
   transcriptEvents: TranscriptFrame[] = [],
+  nativePlayback = false,
 ) {
   return renderToStaticMarkup(
     <RecordView
+      nativePlayback={nativePlayback}
       record={{
         id: 17,
         title: "Long meeting",
@@ -74,4 +76,12 @@ it("marks the current paragraph and sentence only for playable records", () => {
   expect(textOnly).toContain("Next.");
   expect(textOnly).not.toContain("record-sentence-active");
   expect(textOnly).not.toContain('aria-current="true"');
+});
+
+it("never initializes WebKit media when Linux opens a recording", () => {
+  const html = render(true, [], true);
+  expect(html).not.toContain("<audio");
+  expect(html).not.toContain("recording://");
+  expect(html).toContain("↓ 下载");
+  expect(html).not.toMatch(/aria-label="播放录音"[^>]*disabled/);
 });

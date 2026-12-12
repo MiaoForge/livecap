@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { pcmRecording, playPcm } from "./pcmPlayback";
+import { playLinux } from "./linuxPlayback";
 import { recordingReader } from "./recordingReader";
 
 export function usePcmPlayback(
   id: number,
+  nativePlayback: boolean,
   setPosition: (ms: number) => void,
   setPlaying: (playing: boolean) => void,
   setBuffering: (waiting: boolean) => void,
@@ -41,27 +43,40 @@ export function usePcmPlayback(
       setPlaying(true);
       setBuffering(true);
       try {
-        context.current ??= new AudioContext();
-        await playPcm(
-          context.current,
+        const update = (position: number, buffering: boolean) => {
+          if (request.current !== controller) return;
+          cursor.current = position;
+          setPosition(position);
+          setBuffering(buffering);
+        };
+        const args = [
           recording,
           controller.signal,
           cursor.current,
           rate,
-          (position, buffering) => {
-            if (request.current !== controller) return;
-            cursor.current = position;
-            setPosition(position);
-            setBuffering(buffering);
-          },
-        );
+          update,
+        ] as const;
+        if (nativePlayback) {
+          await playLinux(...args);
+        } else {
+          context.current ??= new AudioContext();
+          await playPcm(context.current, ...args);
+        }
       } catch (error) {
         if (!controller.signal.aborted) onError(error);
       } finally {
         if (!controller.signal.aborted) pause();
       }
     },
-    [recording, onError, pause, setBuffering, setPlaying, setPosition],
+    [
+      nativePlayback,
+      recording,
+      onError,
+      pause,
+      setBuffering,
+      setPlaying,
+      setPosition,
+    ],
   );
 
   return { start, pause, changeRate: (rate: number) => start(null, rate) };

@@ -33,8 +33,10 @@ verification.
 ## Linux
 
 Linux can build the Tauri desktop app and run the same checks as CI. Audio
-capture works with PulseAudio or a running PipeWire PulseAudio service
-(`pipewire-pulse`).
+capture and recording playback use PulseAudio or the PipeWire PulseAudio service
+(`pipewire-pulse`). Playback streams PCM through `libpulse-simple`, which ships
+with the PulseAudio client libraries on Arch and Ubuntu. Opening a recording
+does not require WebKitGTK media plugins.
 
 Install Node.js 24 with npm, stable Rust with Clippy and rustfmt, and the
 [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux). On
@@ -56,11 +58,11 @@ Run `npm ci` and `npm run check` from the repository root. Use
 command above. Saving provider keys requires a running, unlocked Secret Service
 keyring. Opening saved sources and the data directory uses `xdg-open`.
 
-Run `bash scripts/test-linux-audio.sh` for the native capture integration test.
-It uses PipeWire, WirePlumber with its `policy` profile, and the PulseAudio
-tools `pactl` and `pacat` to run an isolated server with virtual devices. The
-test generates tones locally and exercises playback capture, optional microphone
-mixing, pause, resume, and stop.
+Run `bash scripts/test-linux-audio.sh` to test native capture and playback. It
+uses PipeWire, WirePlumber with its `policy` profile, and the PulseAudio tools
+`pactl` and `pacat` to run an isolated server with virtual devices. The test
+generates tones locally and exercises playback capture, optional microphone
+mixing, pause, resume, stop, and playback queue flushing.
 
 ### Hyprland
 

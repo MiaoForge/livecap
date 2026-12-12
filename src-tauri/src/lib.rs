@@ -7,6 +7,8 @@ mod knowledge;
 mod knowledge_documents;
 mod knowledge_generate;
 mod language;
+#[cfg(target_os = "linux")]
+mod linux_playback;
 mod live_summary;
 mod luna;
 mod openai;
@@ -110,6 +112,12 @@ pub fn run() {
             commands::records::get_record,
             commands::records::update_record,
             commands::records::read_record_audio,
+            #[cfg(target_os = "linux")]
+            linux_playback::open_playback,
+            #[cfg(target_os = "linux")]
+            linux_playback::write_playback,
+            #[cfg(target_os = "linux")]
+            linux_playback::close_playback,
             commands::records::generate_record_notes,
             commands::records::ask_record,
         ])

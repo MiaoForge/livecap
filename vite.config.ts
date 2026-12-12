@@ -7,6 +7,10 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react()],
+  define: {
+    "import.meta.env.LIVECAP_LINUX":
+      (process.env.TAURI_ENV_PLATFORM ?? process.platform) === "linux",
+  },
   build: {
     // MeetingDiagram loads Excalidraw on demand. Its prebundled modules (including
     // Mermaid) cannot be split further; allow up to 2 MB per minified chunk.

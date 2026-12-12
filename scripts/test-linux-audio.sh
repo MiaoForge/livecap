@@ -46,3 +46,6 @@ pactl set-default-source livecap_test_microphone
 cargo test --locked --manifest-path src-tauri/Cargo.toml \
   audio::linux::tests::captures_default_playback_and_optional_mic_and_discards_audio_during_pause \
   -- --exact --ignored
+cargo test --locked --manifest-path src-tauri/Cargo.toml \
+  linux_playback::tests::plays_and_discards_queued_samples \
+  -- --exact --ignored

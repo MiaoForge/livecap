@@ -44,6 +44,22 @@ export function pcmRecording(read: ReadChunk) {
   };
 }
 
+export async function readSamples(
+  recording: ReturnType<typeof pcmRecording>,
+  frame: number,
+  count: number,
+  output: Float32Array = new Float32Array(count),
+) {
+  const bytes = audioBuffer(
+    await recording.read(HEADER + frame * 2, count * 2),
+  );
+  if (bytes.byteLength !== count * 2) throw Error("录音读取不完整。");
+  const samples = new DataView(bytes);
+  for (let i = 0; i < count; i++)
+    output[i] = samples.getInt16(i * 2, true) / 32768;
+  return output;
+}
+
 export async function playPcm(
   context: AudioContext,
   recording: ReturnType<typeof pcmRecording>,
@@ -89,17 +105,14 @@ export async function playPcm(
         if (signal.aborted) return;
       }
       const count = Math.min(rate * 2, frames - frame);
-      const bytes = audioBuffer(
-        await recording.read(HEADER + frame * 2, count * 2),
+      const direct = speed === 1 ? context.createBuffer(1, count, rate) : null;
+      const input = await readSamples(
+        recording,
+        frame,
+        count,
+        direct?.getChannelData(0),
       );
       if (signal.aborted) return;
-      if (bytes.byteLength !== count * 2) throw Error("录音读取不完整。");
-      const samples = new DataView(bytes);
-      // Decode directly into the playback buffer at normal speed.
-      const direct = speed === 1 ? context.createBuffer(1, count, rate) : null;
-      const input = direct?.getChannelData(0) ?? new Float32Array(count);
-      for (let i = 0; i < count; i++)
-        input[i] = samples.getInt16(i * 2, true) / 32768;
       frame += count;
       const output = stretch(input, frame === frames);
       if (!output.length) continue;

@@ -46,6 +46,7 @@ export type SummaryStatus = { running: boolean; error?: string | null };
 
 export function RecordView({
   record: r,
+  nativePlayback,
   onBack,
   onDelete,
   onChange,
@@ -53,6 +54,7 @@ export function RecordView({
   summaryStatus,
 }: {
   record: RecordDetail;
+  nativePlayback: boolean;
   summaryStatus?: SummaryStatus;
   onBack: () => void;
   onDelete: () => void;
@@ -76,7 +78,7 @@ export function RecordView({
     [savingNotes, setSavingNotes] = useState(false),
     [savingText, setSavingText] = useState(false),
     [title, setTitle] = useState(r.title),
-    [fallback, setFallback] = useState(false),
+    [fallback, setFallback] = useState(nativePlayback),
     [buffering, setBuffering] = useState(false),
     [audioFailed, setAudioFailed] = useState(false),
     [playing, setPlaying] = useState(false),
@@ -173,6 +175,7 @@ export function RecordView({
     changeRate,
   } = usePcmPlayback(
     r.id,
+    nativePlayback,
     setPosition,
     setPlaying,
     setBuffering,
