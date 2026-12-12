@@ -37,11 +37,8 @@ export type RecordSummary = {
   title: string;
   createdAt: string;
   durationMs: number;
-  provider: Provider | null;
   status: string;
   audioAvailable: boolean;
-  error: string | null;
-  usage: Usage | null;
 };
 export type RecordDiagram = {
   nodes: {
@@ -59,6 +56,9 @@ export type TimelinePoint = {
   details: string[];
 };
 export type RecordDetail = RecordSummary & {
+  provider: Provider | null;
+  error: string | null;
+  usage: Usage | null;
   notes: string;
   targetLanguage?: string | null;
   timeline?: TimelinePoint[];

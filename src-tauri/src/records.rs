@@ -52,6 +52,17 @@ impl RecordStatus {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordListItem {
+    pub id: i64,
+    pub title: String,
+    pub created_at: String,
+    pub duration_ms: u64,
+    pub status: RecordStatus,
+    pub audio_available: bool,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordSummary {

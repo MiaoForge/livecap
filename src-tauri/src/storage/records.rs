@@ -2,8 +2,8 @@ use super::{STORAGE_ERROR, Storage, json_column};
 use crate::{
     language::Language,
     records::{
-        NewRecord, RecordDetail, RecordInsights, RecordPatch, RecordStatus,
-        RecordSummary,
+        NewRecord, RecordDetail, RecordInsights, RecordListItem, RecordPatch,
+        RecordStatus, RecordSummary,
     },
     transcript::Provider,
     usage::{Snapshot, Tokens},
@@ -91,40 +91,41 @@ impl Storage {
         Ok(id)
     }
 
-    pub fn list_records(&self) -> Result<Vec<RecordSummary>, String> {
+    pub fn list_records(&self) -> Result<Vec<RecordListItem>, String> {
         let connection = self.connection()?;
-        let mut records = connection
+        // Search spans the whole archive. Keep transcripts and usage JSON
+        // out of the index, including for legacy text-only records.
+        let mut query = connection
             .prepare(
-                "SELECT id, title, created_at, duration_ms, provider, audio_file, error, usage
-                 FROM records ORDER BY created_at DESC, id DESC LIMIT 200",
+                "SELECT id, title, created_at, duration_ms,
+                        audio_file IS NOT NULL, error IS NOT NULL
+                 FROM records
+                 UNION ALL
+                 SELECT -t.id, COALESCE(e.title, '已保存字幕'),
+                        t.created_at, 0, 0, 0
+                 FROM transcripts t
+                 LEFT JOIN legacy_record_edits e ON e.id = t.id
+                 ORDER BY created_at DESC, id DESC",
             )
             .map_err(|_| STORAGE_ERROR)?;
-        let mut output = records
-            .query_map([], record_summary)
+        query
+            .query_map([], |row| {
+                Ok(RecordListItem {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    created_at: row.get(2)?,
+                    duration_ms: row.get::<_, i64>(3)?.max(0) as u64,
+                    audio_available: row.get(4)?,
+                    status: if row.get(5)? {
+                        RecordStatus::Partial
+                    } else {
+                        RecordStatus::Complete
+                    },
+                })
+            })
             .map_err(|_| STORAGE_ERROR)?
             .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|_| STORAGE_ERROR)?;
-        let mut legacy = connection
-            .prepare(
-                "SELECT t.id, t.created_at, NULL, e.title, e.usage
-                 FROM transcripts t LEFT JOIN legacy_record_edits e ON e.id = t.id
-                 ORDER BY t.created_at DESC, t.id DESC LIMIT 200",
-            )
-            .map_err(|_| STORAGE_ERROR)?;
-        for row in legacy
-            .query_map([], legacy_summary)
-            .map_err(|_| STORAGE_ERROR)?
-        {
-            output.push(row.map_err(|_| STORAGE_ERROR)?);
-        }
-        output.sort_by(|left, right| {
-            right
-                .created_at
-                .cmp(&left.created_at)
-                .then_with(|| right.id.cmp(&left.id))
-        });
-        output.truncate(200);
-        Ok(output)
+            .map_err(|_| STORAGE_ERROR.into())
     }
 
     pub fn get_record(&self, id: i64) -> Result<RecordDetail, String> {

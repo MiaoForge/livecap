@@ -856,3 +856,34 @@ fn toggling_one_knowledge_library_does_not_overwrite_latest_library() {
     assert!(gpu.cache.enabled);
     assert!(!llvm.cache.enabled);
 }
+
+#[test]
+fn archive_includes_older_titles_without_loading_record_bodies() {
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    storage
+        .connection()
+        .unwrap()
+        .execute_batch(
+            "WITH RECURSIVE seq(i) AS (
+            VALUES(1) UNION ALL SELECT i + 1 FROM seq WHERE i < 205
+         )
+         INSERT INTO records
+            (title, created_at, duration_ms, provider, events, usage)
+         SELECT 'Talk ' || i, '2026-05-01', 500, 'openai', '[]', 'invalid'
+         FROM seq;
+         INSERT INTO transcripts (created_at, content)
+         VALUES ('2025-01-01', 'legacy');
+         UPDATE records SET audio_file = 'sample.wav', error = 'partial'
+         WHERE id = 1;",
+        )
+        .unwrap();
+    let rows = storage.list_records().unwrap();
+    assert_eq!(rows.len(), 206);
+    assert_eq!(rows[0].id, 205);
+    assert_eq!(rows[204].title, "Talk 1");
+    assert!(rows[204].audio_available);
+    assert!(matches!(rows[204].status, RecordStatus::Partial));
+    assert_eq!(rows[205].id, -1);
+    assert_eq!(rows[205].title, "已保存字幕");
+}

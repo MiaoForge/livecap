@@ -2,7 +2,7 @@ use crate::{
     commands::shell::open_shell_item,
     openai_responses, record_ai,
     records::{
-        self, RecordDetail, RecordPatch, RecordSummary, RecordingsDirectory,
+        self, RecordDetail, RecordListItem, RecordPatch, RecordingsDirectory,
         StorageInfo, UsageEntry,
     },
     session,
@@ -22,7 +22,7 @@ pub async fn delete_record(
 #[tauri::command]
 pub async fn list_records(
     storage: State<'_, Storage>,
-) -> Result<Vec<RecordSummary>, String> {
+) -> Result<Vec<RecordListItem>, String> {
     storage.list_records()
 }
 
