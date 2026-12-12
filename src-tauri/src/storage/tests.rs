@@ -337,6 +337,7 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
         }],
         diagram: Some(crate::records::RecordDiagram {
             nodes: vec![crate::records::DiagramNode {
+                source_id: Some(1),
                 id: "point".into(),
                 label: "Point".into(),
                 start_ms: Some(12_000),
@@ -351,7 +352,7 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
     assert_eq!(saved.notes, "Point [S1]");
     assert_eq!(saved.note_sources, [Some(12_000)]);
     assert_eq!(saved.timeline[0].start_ms, Some(12_000));
-    assert!(saved.diagram.is_some());
+    assert_eq!(saved.diagram.unwrap().nodes[0].source_id, Some(1));
     assert_eq!(serde_json::to_value(saved.summary.usage).unwrap(), before);
     // A failed final analysis records only its usage and leaves the live summary intact.
     let after_failure = storage

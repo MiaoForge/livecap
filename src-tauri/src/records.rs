@@ -99,6 +99,8 @@ pub struct TimelinePoint {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagramNode {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<usize>,
     pub id: String,
     pub label: String,
     pub start_ms: Option<u64>,

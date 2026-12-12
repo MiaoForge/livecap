@@ -44,7 +44,12 @@ export type RecordSummary = {
   usage: Usage | null;
 };
 export type RecordDiagram = {
-  nodes: { id: string; label: string; startMs: number | null }[];
+  nodes: {
+    id: string;
+    label: string;
+    startMs: number | null;
+    sourceId?: number;
+  }[];
   edges: { from: string; to: string; label: string }[];
 };
 export type TimelinePoint = {
