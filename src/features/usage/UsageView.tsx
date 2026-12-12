@@ -1,19 +1,43 @@
-import { useState } from "react";
-import type { KnowledgeUsage, Usage } from "../../api/client";
+import { memo, useMemo, useState } from "react";
+import type {
+  KnowledgeUsageEntry,
+  RecordSummary,
+  UsageEntry,
+} from "../../api/client";
+import { groupUsage, usageCost, type UsageRow } from "./usage";
 import { UsageChart } from "../../components/UsageChart";
 import { date, money, time } from "../../lib/format";
 
-export type UsageRow = {
-  id: string;
-  title: string;
-  createdAt: string;
-  durationMs: number;
-  usage?: Usage | null;
-  knowledge?: KnowledgeUsage;
-};
-
-const usageCost = (row: UsageRow) =>
-  row.knowledge ? row.knowledge.estimatedUsd : row.usage?.estimated_usd;
+export const UsageDashboard = memo(function UsageDashboard({
+  sessions,
+  knowledge,
+  records,
+}: {
+  sessions: UsageEntry[];
+  knowledge: KnowledgeUsageEntry[];
+  records: RecordSummary[];
+}) {
+  const titles = new Map(records.map((record) => [record.id, record.title]));
+  const rows: UsageRow[] = [
+    ...sessions.map((entry) => ({
+      id: entry.id,
+      title:
+        (entry.recordId != null && titles.get(entry.recordId)) ||
+        (entry.mode === "subtitle" ? "字幕翻译" : "会议翻译"),
+      createdAt: entry.createdAt,
+      durationMs: entry.usage.audio_ms,
+      usage: entry.usage,
+    })),
+    ...knowledge.map((entry) => ({
+      id: "knowledge-" + entry.id,
+      title: "知识准备 · " + entry.domain,
+      createdAt: entry.createdAt,
+      durationMs: 0,
+      knowledge: entry.usage,
+    })),
+  ];
+  return <UsageView records={rows} />;
+});
 
 const costColors = ["#738c61", "#9caf88", "#b4a3c7", "#ce8b6f"];
 
@@ -33,42 +57,18 @@ export function UsageView({ records }: { records: UsageRow[] }) {
   const [days, setDays] = useState(7),
     [metric, setMetric] = useState("cost"),
     [selected, setSelected] = useState<number | null>(null);
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  const start = now.getTime() - (days - 1) * 86400000;
-  const events = records.filter((r) => Date.parse(r.createdAt) >= start);
-  const sum = (
-    field: "transcription_usd" | "translation_usd" | "analysis_usd",
-  ) => events.reduce((n, r) => n + (r.usage?.[field] || 0), 0);
-  const total = events.reduce((n, r) => n + (usageCost(r) ?? 0), 0),
-    minutes = events.reduce((n, r) => n + r.durationMs / 60000, 0),
-    known = events.filter((r) => usageCost(r) != null).length;
-  const daily = Array.from({ length: days }, (_, i) => {
-    const d = start + i * 86400000;
-    const rs = events.filter(
-      (r) =>
-        Date.parse(r.createdAt) >= d && Date.parse(r.createdAt) < d + 86400000,
-    );
-    return {
-      day: d,
-      records: rs,
-      cost: rs.reduce((n, r) => n + (usageCost(r) ?? 0), 0),
-      minutes: rs.reduce((n, r) => n + r.durationMs / 60000, 0),
-    };
-  });
-  const knowledgeRows = events.filter((r) => r.knowledge);
-  const knownKnowledge = knowledgeRows.some((r) => usageCost(r) != null);
-  const knownSession = events.some((r) => r.usage?.estimated_usd != null);
-  const knowledgeCost = knowledgeRows.reduce(
-    (n, r) => n + (r.knowledge?.estimatedUsd ?? 0),
-    0,
-  );
-  const parts = [
-    sum("transcription_usd"),
-    sum("translation_usd"),
-    sum("analysis_usd"),
-    knowledgeCost,
-  ];
+  const today = new Date().setHours(0, 0, 0, 0);
+  const {
+    events,
+    daily,
+    total,
+    minutes,
+    known,
+    knownKnowledge,
+    knownSession,
+    parts,
+  } = useMemo(() => groupUsage(records, days, today), [records, days, today]);
+  const knowledgeCost = parts[3];
   let offset = 0;
   const stops =
     total > 0

@@ -45,7 +45,7 @@ import { RecordList } from "../records/RecordList";
 import { RecordView, type SummaryStatus } from "../records/RecordView";
 import { ProductSettings, languageName } from "../settings/ProductSettings";
 import { Onboarding } from "./Onboarding";
-import { UsageView } from "../usage/UsageView";
+import { UsageDashboard } from "../usage/UsageView";
 
 export function Workspace() {
   const notify = useNotify();
@@ -689,28 +689,10 @@ export function Workspace() {
                 (failed("usage") || failed("knowledgeUsage") ? (
                   <p role="alert">用量数据加载失败，请重新启动应用重试。</p>
                 ) : (
-                  <UsageView
-                    records={[
-                      ...usageEntries.map((u) => ({
-                        id: u.id,
-                        title:
-                          records.find((r) => r.id === u.recordId)?.title ||
-                          (u.mode === "subtitle" ? "字幕翻译" : "会议翻译"),
-                        createdAt: u.createdAt,
-                        durationMs: u.usage.audio_ms,
-                        usage: u.usage,
-                      })),
-                      ...knowledgeUsage.map((k) => ({
-                        id: "knowledge-" + k.id,
-                        title: "知识准备 · " + k.domain,
-                        createdAt: k.createdAt,
-                        durationMs: 0,
-                        knowledge: k.usage,
-                      })),
-                    ].sort(
-                      (a, b) =>
-                        Date.parse(b.createdAt) - Date.parse(a.createdAt),
-                    )}
+                  <UsageDashboard
+                    sessions={usageEntries}
+                    knowledge={knowledgeUsage}
+                    records={records}
                   />
                 ))}
               {page === "settings" && (
