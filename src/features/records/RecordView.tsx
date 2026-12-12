@@ -27,6 +27,7 @@ import {
   recordTranscript,
 } from "../../domain/recordTranscript";
 import { RecordOverview, recordOverview, timelineText } from "./RecordOverview";
+import { SearchText } from "./SearchText";
 import { RecordParagraphs } from "./RecordParagraph";
 import { PlaybackProgress } from "./PlaybackProgress";
 import { RecordingDownload } from "./RecordingDownload";
@@ -36,7 +37,7 @@ import {
   createPlaybackIndex,
   timedSentences,
 } from "../../domain/recordSentences";
-import { date, downloadBlob, time } from "../../lib/format";
+import { date, downloadBlob, durationClock, time } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
 import { NotesDocument } from "../../components/NotesDocument";
 import { ErrorNotice } from "../../components/Notifications";
@@ -91,6 +92,11 @@ export function RecordView({
     [transcriptDraft, setTranscriptDraft] = useState("");
   const [askOpen, setAskOpen] = useState(false),
     [asking, setAsking] = useState(false);
+  const askTrigger = useRef<HTMLButtonElement>(null);
+  function closeQuestion() {
+    setAskOpen(false);
+    askTrigger.current?.focus();
+  }
   const titleFocused = useRef(false);
   const titleDraftChanged = useRef(false);
   useEffect(() => {
@@ -299,6 +305,12 @@ export function RecordView({
     () => (plainText ? searchRecordText(transcript, search) : ""),
     [plainText, transcript, search],
   );
+  const matches = useMemo(() => {
+    if (!search.trim()) return "";
+    if (plainText)
+      return (visibleText ? visibleText.split("\n").length : 0) + " 行";
+    return rows.length + independent.length + " 段";
+  }, [search, plainText, visibleText, rows, independent]);
   const noMatches = plainText
     ? !visibleText
     : !rows.length && !independent.length;
@@ -428,6 +440,7 @@ export function RecordView({
         <div>
           <input
             aria-label="记录标题"
+            title={title}
             value={title}
             onChange={(e) => {
               titleDraftChanged.current = true;
@@ -449,13 +462,18 @@ export function RecordView({
             }}
           />
           <small>
-            {date(r.createdAt)} · {time(r.durationMs)} ·{" "}
+            {date(r.createdAt)} · {durationClock(r.durationMs)} ·{" "}
             {r.provider || "本地记录"}
             {r.targetLanguage ? " · " + languageName(r.targetLanguage) : ""}
           </small>
         </div>
-        <button className="record-delete" onClick={onDelete}>
-          <Trash2 /> 删除
+        <button
+          className="record-delete"
+          aria-label="删除记录"
+          title="删除记录"
+          onClick={onDelete}
+        >
+          <Trash2 />
         </button>
         <button className="record-export" onClick={download}>
           <Download /> 导出
@@ -474,6 +492,14 @@ export function RecordView({
           }}
         >
           {compare ? "收起原文" : "显示原文"}
+        </button>
+        <button
+          ref={askTrigger}
+          className="primary record-ask-trigger"
+          aria-expanded={askOpen}
+          onClick={() => setAskOpen(!askOpen)}
+        >
+          <MessageCircle size={17} /> 问这条记录
         </button>
       </header>
       <ErrorNotice message={r.error ? `部分内容未完成：${r.error}` : null} />
@@ -502,13 +528,14 @@ export function RecordView({
             ))}
             <button
               className="ghost record-edit"
+              aria-label={editing ? "继续编辑纪要" : "编辑纪要"}
               onClick={() => {
                 setTab("minutes");
                 if (!editing) setNotes(r.notes);
                 setEditing(true);
               }}
             >
-              <Pencil /> {editing ? "继续编辑" : "编辑"}
+              <Pencil /> <span>{editing ? "继续编辑" : "编辑"}</span>
             </button>
           </div>
           <div className="record-reading-toolbar">
@@ -696,90 +723,88 @@ export function RecordView({
               <i />
             </div>
             <section className="native-source">
-              <div className="audio-player">
-                <div className="audio-heading">
-                  <b>
-                    <AudioLines /> 会话录音
-                  </b>
-                  <small>
-                    {!r.audioAvailable ? (
-                      "此记录没有音频"
-                    ) : audioFailed ? (
+              {r.audioAvailable ? (
+                <div className="audio-player">
+                  <div className="audio-heading">
+                    <b>
+                      <AudioLines /> 会话录音
+                    </b>
+                    <small>
+                      {audioFailed ? (
+                        <button
+                          className="ghost"
+                          onClick={() => {
+                            setAudioFailed(false);
+                            void playSamples(position, rate);
+                          }}
+                        >
+                          重新加载录音
+                        </button>
+                      ) : buffering ? (
+                        "正在缓冲…"
+                      ) : null}
+                    </small>
+                    <RecordingDownload id={r.id} title={r.title} fail={fail} />
+                  </div>
+                  <PlaybackProgress
+                    position={position}
+                    duration={r.durationMs}
+                    disabled={audioFailed}
+                    seek={seek}
+                    playButton={
                       <button
-                        className="ghost"
+                        aria-label={playing ? "暂停录音" : "播放录音"}
+                        disabled={audioFailed}
                         onClick={() => {
-                          setAudioFailed(false);
-                          void playSamples(position, rate);
+                          if (fallback) {
+                            if (playing) pauseSamples();
+                            else
+                              void playSamples(
+                                position >= r.durationMs ? 0 : position,
+                                rate,
+                              );
+                          } else if (audio.current) {
+                            if (playing) {
+                              wantsPlayback.current = false;
+                              audio.current.pause();
+                            } else playMedia(audio.current);
+                          }
                         }}
                       >
-                        重新加载录音
+                        {playing ? <Pause /> : <Play />}
                       </button>
-                    ) : buffering ? (
-                      "正在缓冲…"
-                    ) : (
-                      "本地录音"
-                    )}
-                  </small>
-                </div>
-                <PlaybackProgress
-                  position={position}
-                  duration={r.durationMs}
-                  disabled={!r.audioAvailable || audioFailed}
-                  seek={seek}
-                  playButton={
+                    }
+                  >
+                    <span className="audio-spacer" />
                     <button
-                      aria-label={playing ? "暂停录音" : "播放录音"}
-                      disabled={!r.audioAvailable || audioFailed}
-                      onClick={() => {
-                        if (fallback) {
-                          if (playing) pauseSamples();
-                          else
-                            void playSamples(
-                              position >= r.durationMs ? 0 : position,
-                              rate,
-                            );
-                        } else if (audio.current) {
-                          if (playing) {
-                            wantsPlayback.current = false;
-                            audio.current.pause();
-                          } else playMedia(audio.current);
-                        }
+                      aria-pressed={follow}
+                      onClick={() => setFollow(!follow)}
+                    >
+                      {follow ? "跟随播放" : "自由阅读"}
+                    </button>
+                    <select
+                      aria-label="播放速度"
+                      value={rate}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setRate(v);
+                        if (fallback && playing) void changeRate(v);
+                        const player = audio.current;
+                        if (player && !setMediaSpeed(player, v))
+                          switchToSamples(player, undefined, v);
                       }}
                     >
-                      {playing ? <Pause /> : <Play />}
-                    </button>
-                  }
-                >
-                  <span className="audio-spacer" />
-                  <button
-                    aria-pressed={follow}
-                    onClick={() => setFollow(!follow)}
-                  >
-                    {follow ? "跟随播放" : "自由阅读"}
-                  </button>
-                  <select
-                    aria-label="播放速度"
-                    value={rate}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setRate(v);
-                      if (fallback && playing) void changeRate(v);
-                      const player = audio.current;
-                      if (player && !setMediaSpeed(player, v))
-                        switchToSamples(player, undefined, v);
-                    }}
-                  >
-                    {[0.75, 1, 1.25, 1.5, 2].map((n) => (
-                      <option key={n} value={n}>
-                        {n}×
-                      </option>
-                    ))}
-                  </select>
-                  {r.audioAvailable && (
-                    <RecordingDownload id={r.id} title={r.title} fail={fail} />
-                  )}
-                </PlaybackProgress>
-              </div>
+                      {[0.75, 1, 1.25, 1.5, 2].map((n) => (
+                        <option key={n} value={n}>
+                          {n}×
+                        </option>
+                      ))}
+                    </select>
+                  </PlaybackProgress>
+                </div>
+              ) : (
+                <small className="no-recording">此记录没有音频</small>
+              )}
               <div className="native-source-heading">
                 <h3>原文与翻译</h3>
                 <button
@@ -805,22 +830,30 @@ export function RecordView({
                   </select>
                 )}
               </div>
-              <input
-                type="search"
-                aria-label="搜索当前显示的文本"
-                disabled={editingTranscript}
-                placeholder={
-                  plainText
-                    ? "搜索记录文本"
-                    : language === "original"
-                      ? "搜索原文"
-                      : language === "translation"
-                        ? "搜索译文"
-                        : "搜索原文或译文"
-                }
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+              <div className="transcript-search">
+                <input
+                  type="search"
+                  aria-label="搜索当前显示的文本"
+                  disabled={editingTranscript}
+                  placeholder={
+                    plainText
+                      ? "搜索记录文本"
+                      : language === "original"
+                        ? "搜索原文"
+                        : language === "translation"
+                          ? "搜索译文"
+                          : "搜索原文或译文"
+                  }
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setSearch("");
+                  }}
+                />
+                {matches && !editingTranscript && (
+                  <small role="status">{matches}</small>
+                )}
+              </div>
               <div className="native-transcript-scroll" ref={transcriptPane}>
                 {editingTranscript ? (
                   <>
@@ -869,9 +902,12 @@ export function RecordView({
                         : "暂无文本"}
                   </p>
                 ) : plainText ? (
-                  <pre>{visibleText}</pre>
+                  <pre>
+                    <SearchText query={search.trim()} text={visibleText} />
+                  </pre>
                 ) : (
                   <RecordParagraphs
+                    query={search.trim()}
                     rows={rows}
                     independent={independent}
                     language={language}
@@ -890,7 +926,14 @@ export function RecordView({
       </div>
       <div className="record-ask-float">
         {askOpen && (
-          <section className="record-ask-panel" aria-label="问这条记录">
+          <section
+            className="record-ask-panel"
+            aria-label="问这条记录"
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing)
+                closeQuestion();
+            }}
+          >
             <header>
               <h3>
                 <Sparkles size={16} /> 问这条记录
@@ -898,7 +941,7 @@ export function RecordView({
               <button
                 className="ghost"
                 aria-label="收起提问"
-                onClick={() => setAskOpen(false)}
+                onClick={closeQuestion}
               >
                 <X size={16} />
               </button>
@@ -924,6 +967,7 @@ export function RecordView({
               }}
             >
               <input
+                autoFocus
                 aria-label="问题"
                 placeholder="向 AI 提问关于这场会议的内容…"
                 value={question}
@@ -939,13 +983,6 @@ export function RecordView({
             </form>
           </section>
         )}
-        <button
-          className="primary record-ask-trigger"
-          aria-expanded={askOpen}
-          onClick={() => setAskOpen(!askOpen)}
-        >
-          <MessageCircle size={17} /> 问这条记录
-        </button>
       </div>
       {segmentEdit && (
         <Dialog

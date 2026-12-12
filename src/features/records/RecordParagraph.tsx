@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { SearchText } from "./SearchText";
 import { Pencil } from "lucide-react";
 import type { CaptionSegment } from "../../domain/captions";
 import type { RecordLanguage, searchRecord } from "../../domain/recordSearch";
@@ -10,6 +11,7 @@ type Props = {
   index: number;
   translation?: CaptionSegment;
   language: RecordLanguage;
+  query: string;
   sentences: ReturnType<typeof timedSentences>;
   active: boolean;
   activeSentence: number;
@@ -23,6 +25,7 @@ const RecordParagraph = memo(function RecordParagraph({
   index,
   translation,
   language,
+  query,
   sentences,
   active,
   activeSentence,
@@ -74,14 +77,14 @@ const RecordParagraph = memo(function RecordParagraph({
                 i === activeSentence ? "record-sentence-active" : undefined
               }
             >
-              {sentence.text}
+              <SearchText text={sentence.text} query={query} />
             </span>
           ))}
         </p>
       )}
       {language !== "original" && translation && (
         <p className="translated">
-          {translation.text}
+          <SearchText text={translation.text} query={query} />
           {editButton(translation, "校对译文")}
         </p>
       )}
@@ -89,7 +92,10 @@ const RecordParagraph = memo(function RecordParagraph({
   );
 });
 
-type ListProps = Pick<Props, "language" | "audioAvailable" | "seek" | "edit"> &
+type ListProps = Pick<
+  Props,
+  "language" | "query" | "audioAvailable" | "seek" | "edit"
+> &
   ReturnType<typeof searchRecord> & {
     sentenceGroups: Props["sentences"][];
     currentIndex: number;
@@ -124,7 +130,9 @@ export const RecordParagraphs = memo(function RecordParagraphs({
         <section>
           <h3>译文</h3>
           {independent.map((t) => (
-            <p key={t.id}>{t.text}</p>
+            <p key={t.id}>
+              <SearchText text={t.text} query={controls.query} />
+            </p>
           ))}
         </section>
       )}

@@ -56,6 +56,8 @@ it("omits the stream and download for a text-only record", () => {
   expect(html).not.toContain("<audio");
   expect(html).not.toContain("↓ 下载");
   expect(html).toContain("此记录没有音频");
+  expect(html).not.toContain('aria-label="播放进度"');
+  expect(html).not.toContain('aria-label="播放速度"');
 });
 
 it("marks the current paragraph and sentence only for playable records", () => {

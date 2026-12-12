@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { time } from "../../lib/format";
+import { durationClock } from "../../lib/format";
 
 type Props = {
   position: number;
@@ -9,11 +9,6 @@ type Props = {
   playButton: ReactNode;
   children: ReactNode;
 };
-
-function clock(ms: number, duration: number) {
-  if (duration < 3600000) return time(ms);
-  return Math.floor(ms / 3600000) + ":" + time(ms % 3600000);
-}
 
 export function PlaybackProgress({
   position,
@@ -32,7 +27,8 @@ export function PlaybackProgress({
   } | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
   const value = Math.min(duration, preview ?? position);
-  const label = clock(value, duration) + " / " + clock(duration, duration);
+  const label =
+    durationClock(value, duration) + " / " + durationClock(duration);
 
   function finish(commit: boolean) {
     const target = drag.current?.target;

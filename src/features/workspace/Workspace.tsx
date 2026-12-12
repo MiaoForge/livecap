@@ -39,7 +39,7 @@ import {
 } from "../captions/CaptionWindow";
 import { ProductKnowledge } from "../knowledge/ProductKnowledge";
 import type { LearnedTerm } from "../knowledge/ProductKnowledge";
-import { RecordList } from "../records/RecordList";
+import { RecordList, defaultArchive } from "../records/RecordList";
 import { RecordView, type SummaryStatus } from "../records/RecordView";
 import { ProductSettings, languageName } from "../settings/ProductSettings";
 import { Onboarding } from "./Onboarding";
@@ -62,7 +62,7 @@ export function Workspace() {
   const { page, navigate: setPage } = useHashNavigation(() => {
     recordRequest.current += 1;
     setRecord(null);
-    setQuery("");
+    setArchiveView(defaultArchive);
   });
   const [settings, setSettings] = useState(defaults),
     [keys, setKeys] = useState<Partial<Record<Settings["provider"], boolean>>>(
@@ -90,7 +90,7 @@ export function Workspace() {
     [ready, setReady] = useState(false),
     [consent, setConsent] = useState(false),
     [generating, setGenerating] = useState(false),
-    [query, setQuery] = useState("");
+    [archiveView, setArchiveView] = useState(defaultArchive);
   const snapshotRef = useRef<CaptionSnapshot | null>(null);
   useEffect(() => {
     const snapshot = captionSnapshot(captions, status, settings, mode);
@@ -363,7 +363,7 @@ export function Workspace() {
     recordRequest.current += 1;
     setPage(p);
     setRecord(null);
-    setQuery("");
+    setArchiveView(defaultArchive);
   };
   async function finishOnboarding() {
     try {
@@ -502,7 +502,7 @@ export function Workspace() {
                         )}
                       </div>
                       <h2>字幕翻译</h2>
-                      <p>看视频、直播或外语课程，悬浮窗实时双语显示</p>
+                      <p>观看视频或直播时，悬浮显示双语字幕</p>
                     </button>
                     <button
                       disabled={active}
@@ -521,7 +521,7 @@ export function Workspace() {
                         )}
                       </div>
                       <h2>会议翻译</h2>
-                      <p>同步录音与双语转录，会后自动生成纪要与时间线</p>
+                      <p>录音并双语转录，会后可整理纪要和时间线</p>
                     </button>
                   </div>
                   <section className="native-start">
@@ -531,6 +531,7 @@ export function Workspace() {
                     {mode === "meeting" ? (
                       <input
                         className="launch-topic-input"
+                        aria-label="会议主题或关键词"
                         maxLength={160}
                         value={meetingTopic}
                         disabled={active}
@@ -651,16 +652,7 @@ export function Workspace() {
               )}
               {page === "records" && (
                 <>
-                  <div className="heading-row">
-                    <h1>记录</h1>
-                    <input
-                      type="search"
-                      aria-label="搜索会议记录"
-                      placeholder="搜索记录"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                    />
-                  </div>
+                  <h1>记录</h1>
                   {archiveError}
                   {desktop && !archive.data && !archive.failed && (
                     <p role="status">正在读取会议记录…</p>
@@ -668,7 +660,7 @@ export function Workspace() {
                   {(!desktop || archive.data) && (
                     <RecordList
                       records={records}
-                      search={{ query, clear: () => setQuery("") }}
+                      search={{ view: archiveView, change: setArchiveView }}
                       open={openRecord}
                       onDelete={requestDeleteRecord}
                       onStart={() => {

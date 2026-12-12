@@ -11,6 +11,11 @@ export const time = (ms: number): string =>
     .toString()
     .padStart(2, "0")}`;
 
+export function durationClock(ms: number, duration = ms) {
+  if (duration < 3600000) return time(ms);
+  return Math.floor(ms / 3600000) + ":" + time(ms % 3600000);
+}
+
 export const date = (s: string): string =>
   new Date(s).toLocaleString("zh-CN", {
     month: "2-digit",
