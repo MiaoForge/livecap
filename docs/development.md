@@ -88,9 +88,10 @@ these overrides when upgrading the parent packages. Validate changes with a
 clean `npm ci`, `npm audit --registry=https://registry.npmjs.org`,
 `npm run check`, and a browser check of diagram rendering and export.
 
-`MeetingDiagram` lazy-loads Excalidraw on demand. Because Excalidraw and Mermaid
-ship a ~1.82 MB prebundled chunk, `vite.config.ts` sets
-`chunkSizeWarningLimit: 2000`; revisit this when upgrading diagram dependencies.
+`MeetingDiagram` uses Dagre to lay out inline SVG diagrams. It loads Excalidraw
+only for editable exports. Because Excalidraw and Mermaid ship a ~1.82 MB
+prebundled chunk, `vite.config.ts` sets `chunkSizeWarningLimit: 2000`; revisit
+this when upgrading diagram dependencies.
 
 See [repository instructions](../AGENTS.md) for contribution conventions and
 [releases](releases.md) for distribution.

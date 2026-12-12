@@ -3,7 +3,6 @@ import { Check, FileText, LoaderCircle, Sparkles } from "lucide-react";
 import { time } from "../lib/format";
 import type { LiveSummary } from "../api/client";
 import { NotesDocument } from "./NotesDocument";
-import { MeetingDiagram } from "./MeetingDiagram";
 
 export function LiveSummaryPanel({
   summary,
@@ -75,8 +74,8 @@ export function LiveSummaryPanel({
               部分发言超出本次整理范围，完整原文仍会保存在会议记录中。
             </p>
           )}
-          {content.diagram && <MeetingDiagram diagram={content.diagram} />}
           <NotesDocument
+            diagram={content.diagram}
             text={content.notes}
             sourceTimes={content.sourceTimes}
             seek={onJump}

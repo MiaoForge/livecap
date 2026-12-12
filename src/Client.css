@@ -4332,41 +4332,93 @@ body.caption-surface #root {
   font-size: 10px;
 }
 
+.note-comparison,
+.note-comparison > span {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: #649887;
+}
+
+.note-comparison {
+  min-width: 48px;
+  margin: 5px 0 2px;
+  background: #e5eee9;
+}
+
 .meeting-diagram {
-  margin: 0 0 18px;
-  padding: 10px 12px 6px;
-  border: 1px solid #e2e8e2;
-  border-radius: 10px;
+  margin: -6px 0 26px;
+  border: 1px solid #dce6df;
+  border-radius: 14px;
+  overflow: hidden;
   background: #fff;
 }
 
 .meeting-diagram figcaption {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #e7eee9;
   font-size: 12px;
+  color: #385d50;
 }
 
-.meeting-diagram figcaption > span {
-  margin-right: auto;
-  color: #95a08e;
-  font-size: 10px;
+.meeting-diagram figcaption strong {
+  flex: 1 1 100px;
+  margin-left: 4px;
+}
+
+.meeting-diagram figcaption button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 5px 7px;
+  white-space: nowrap;
 }
 
 .meeting-diagram-surface {
   overflow: auto;
+  max-height: 520px;
+  padding: 6px;
+  background: radial-gradient(#dee8e2 0.8px, transparent 1px) 0 0 / 16px 16px
+    #f8fbf9;
+}
+
+.meeting-diagram svg[role="group"] {
+  display: block;
+  margin: 0 auto;
 }
 
 .meeting-diagram-surface svg {
-  display: block;
+  width: clamp(calc(var(--figure-width) * 0.82), 100%, var(--figure-width));
+  height: auto;
+}
+
+.meeting-diagram g[role="button"] {
+  cursor: pointer;
+}
+
+.meeting-diagram g[role="button"]:is(:hover, :focus-visible) rect {
+  stroke: #367965;
+  stroke-width: 2;
 }
 
 .meeting-diagram-dialog {
-  width: min(1100px, 92vw);
+  width: min(1000px, 92vw);
   max-height: 88vh;
-  padding: 18px;
+  padding: 0 20px 20px;
   border: 1px solid #dbe4d7;
-  border-radius: 12px;
+  border-radius: 14px;
+  overflow: auto;
+}
+
+.meeting-diagram-dialog svg {
+  width: max(100%, var(--figure-width));
+  height: auto;
+  max-width: calc(var(--figure-width) * 1.6);
 }
 
 .meeting-diagram-dialog::backdrop {
@@ -4374,6 +4426,12 @@ body.caption-surface #root {
 }
 
 .meeting-diagram-dialog header {
+  position: sticky;
+  top: 0;
+  left: 0;
+  padding: 14px 0;
+  background: white;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -37,13 +37,22 @@ editing, export, and AI notes/Q&A.
 
 During a meeting, the right pane displays the original transcript with speaker
 labels and timestamps, and the left pane switches between translations and a
-live summary (key points, source timestamps, and a relationship diagram when
-relevant). Scrolling up pauses auto-follow; click **Back to latest** to resume.
+live summary with key points and source timestamps. Scrolling up pauses
+auto-follow. Click **Back to latest** to resume.
 
 Live summaries use your configured OpenAI key and are enabled by default for
 meetings (toggle under **Settings → Knowledge and Storage**). They update
 periodically as confirmed speech accumulates, and are finalized into archived
 notes when the meeting ends.
+
+## Illustrated notes
+
+Live summaries and archived minutes place process and relationship diagrams
+beside related topics when the source material supports them. Select a timed
+node to locate the original speech or replay it in an archived recording. You
+can enlarge each figure, save an SVG image, or download an editable Excalidraw
+file. Comparable values with matching units can also appear as bars inside
+tables. Switch to plain text to read the original Markdown.
 
 ## Knowledge and usage
 

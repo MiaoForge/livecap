@@ -38,7 +38,6 @@ import {
 } from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
-import { MeetingDiagram } from "../../components/MeetingDiagram";
 import { NotesDocument } from "../../components/NotesDocument";
 import { ErrorNotice } from "../../components/Notifications";
 import { languageName } from "../settings/ProductSettings";
@@ -621,28 +620,23 @@ export function RecordView({
               </>
             ) : r.notes.trim() || (r.diagram && readView === "visual") ? (
               <>
-                {readView === "visual" &&
-                  (r.diagram ? (
-                    <MeetingDiagram diagram={r.diagram} />
-                  ) : (
-                    <div className="record-diagram-empty">
-                      <p>重新整理可生成内容关系图。</p>
-                      <button
-                        className="small"
-                        disabled={summarizing}
-                        onClick={() => void generateNotes()}
-                      >
-                        {summarizing ? "正在整理…" : "生成图文纪要"}
-                      </button>
-                    </div>
-                  ))}
-                {r.notes && (
-                  <NotesDocument
-                    plain={readView === "plain"}
-                    text={r.notes}
-                    seek={r.audioAvailable ? listenFromCitation : undefined}
-                    sourceTimes={r.noteSources}
-                  />
+                <NotesDocument
+                  plain={readView === "plain"}
+                  diagram={r.diagram}
+                  text={r.notes}
+                  seek={r.audioAvailable ? listenFromCitation : undefined}
+                  sourceTimes={r.noteSources}
+                />
+                {readView === "visual" && !r.diagram && (
+                  <div className="record-diagram-empty">
+                    <button
+                      className="small"
+                      disabled={summarizing || !transcript.trim()}
+                      onClick={() => void generateNotes()}
+                    >
+                      {summarizing ? "正在整理…" : "重新整理图文纪要"}
+                    </button>
+                  </div>
                 )}
               </>
             ) : (

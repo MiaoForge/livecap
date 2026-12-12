@@ -1,5 +1,8 @@
-import { memo, useState } from "react";
+import { Fragment, memo, useState } from "react";
 import type { ReactNode } from "react";
+import type { RecordDiagram } from "../api/client";
+import { comparisonBars, placeFigures } from "../domain/noteFigures";
+import { MeetingDiagram } from "./MeetingDiagram";
 import { time } from "../lib/format";
 
 export type NoteBlock =
@@ -68,6 +71,7 @@ type NotesProps = {
   seek?: (ms: number) => void;
   seekLabel?: string;
   sourceTimes?: readonly (number | null)[];
+  diagram?: RecordDiagram | null;
   plain?: boolean;
 };
 
@@ -124,6 +128,7 @@ export const NotesDocument = memo(function NotesDocument({
   seek,
   seekLabel = "回听",
   sourceTimes,
+  diagram,
   plain = false,
 }: NotesProps) {
   function timestamp(label: string, ms: number, key: number, source?: string) {
@@ -180,51 +185,101 @@ export const NotesDocument = memo(function NotesDocument({
   }
   if (plain) return <pre className="record-plain-note">{inline(text)}</pre>;
   const sections = parseNotesDocument(text);
+  if (diagram && !sections.length) sections.push({ title: null, blocks: [] });
+  const figures =
+    diagram &&
+    placeFigures(
+      diagram,
+      sections.map(({ title, blocks }) =>
+        [
+          title,
+          ...blocks.flatMap((block) =>
+            block.kind === "table"
+              ? [...block.head, ...block.rows.flat()]
+              : [block.text],
+          ),
+        ].join(" "),
+      ),
+      sourceTimes,
+    );
+  let number = 0;
   return (
     <div className="native-note">
       {sections.map((section, sectionIndex) => (
-        <section
-          key={sectionIndex}
-          className={
-            "note-section " +
-            (sectionIndex === 0 && section.title ? "note-summary-section" : "")
-          }
-        >
-          {section.title && <h3>{inline(section.title)}</h3>}
-          {section.blocks.map((block, blockIndex) => {
-            if (block.kind === "table") {
-              return (
-                <table key={blockIndex}>
-                  <thead>
-                    <tr>
-                      {block.head.map((cell, k) => (
-                        <th key={k}>{inline(cell)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {block.rows.map((row, k) => (
-                      <tr key={k}>
-                        {row.map((cell, j) => (
-                          <td key={j}>{inline(cell)}</td>
+        <Fragment key={sectionIndex}>
+          <section
+            className={
+              "note-section " +
+              (sectionIndex === 0 && section.title
+                ? "note-summary-section"
+                : "")
+            }
+          >
+            {section.title && <h3>{inline(section.title)}</h3>}
+            {section.blocks.map((block, blockIndex) => {
+              if (block.kind === "table") {
+                const bars = block.head.map((_, j) =>
+                  comparisonBars(block.rows, j),
+                );
+                return (
+                  <table key={blockIndex}>
+                    <thead>
+                      <tr>
+                        {block.head.map((cell, k) => (
+                          <th key={k}>{inline(cell)}</th>
                         ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              );
-            }
-            if (block.kind === "bullet") {
-              return (
-                <div className="note-bullet" key={blockIndex}>
-                  <span>•</span>
-                  <p>{inline(block.text)}</p>
-                </div>
-              );
-            }
-            return <p key={blockIndex}>{inline(block.text)}</p>;
-          })}
-        </section>
+                    </thead>
+                    <tbody>
+                      {block.rows.map((row, k) => (
+                        <tr key={k}>
+                          {row.map((cell, j) => (
+                            <td key={j}>
+                              {inline(cell)}
+                              {bars[j] && (
+                                <span
+                                  className="note-comparison"
+                                  aria-hidden="true"
+                                >
+                                  <span style={{ width: bars[j][k] + "%" }} />
+                                </span>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                );
+              }
+              if (block.kind === "bullet") {
+                return (
+                  <div className="note-bullet" key={blockIndex}>
+                    <span>•</span>
+                    <p>{inline(block.text)}</p>
+                  </div>
+                );
+              }
+              return <p key={blockIndex}>{inline(block.text)}</p>;
+            })}
+          </section>
+          {figures?.[sectionIndex].map(({ group, matched }, i) => (
+            <MeetingDiagram
+              key={i}
+              diagram={group}
+              title={
+                "图 " +
+                ++number +
+                " · " +
+                ((matched &&
+                  section.title?.replace(/\[S\d+\]|\*\*/g, "").trim()) ||
+                  "内容关系")
+              }
+              seek={seek}
+              seekLabel={seekLabel}
+            />
+          ))}
+        </Fragment>
       ))}
     </div>
   );

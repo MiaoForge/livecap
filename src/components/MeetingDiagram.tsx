@@ -1,170 +1,300 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useId, useMemo, useRef, useState } from "react";
+import { Download, Maximize2, Network } from "lucide-react";
 import type { RecordDiagram } from "../api/client";
-import { downloadBlob, formatError } from "../lib/format";
+import { diagramLayout, type DiagramLayout } from "../domain/diagramLayout";
+import { downloadBlob, time } from "../lib/format";
 
-export function MeetingDiagram({ diagram }: { diagram: RecordDiagram }) {
-  const surface = useRef<HTMLDivElement>(null);
-  const expandedSurface = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [scene, setScene] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let disposed = false;
-    setScene("");
-    setError("");
-    void (async () => {
-      const { convertToExcalidrawElements, exportToSvg, serializeAsJSON } =
-        await import("@excalidraw/excalidraw");
-      const ranks = new Map(diagram.nodes.map((node) => [node.id, 0]));
-      for (let round = 0; round < diagram.nodes.length; round++) {
-        let changed = false;
-        for (const edge of diagram.edges) {
-          const rank = Math.min(
-            diagram.nodes.length - 1,
-            (ranks.get(edge.from) ?? 0) + 1,
-          );
-          if (rank > (ranks.get(edge.to) ?? 0)) {
-            ranks.set(edge.to, rank);
-            changed = true;
-          }
-        }
-        if (!changed) break;
-      }
-      const levels = Array.from(new Set(ranks.values())).sort((a, b) => a - b);
-      const positions = new Map<string, { x: number; y: number }>();
-      let levelTop = 0;
-      for (const level of levels) {
-        const nodes = diagram.nodes.filter(
-          (node) => ranks.get(node.id) === level,
-        );
-        nodes.forEach((node, index) =>
-          positions.set(node.id, {
-            x: nodes.length === 1 ? 130 : (index % 2) * 260,
-            y: levelTop + Math.floor(index / 2) * 140,
-          }),
-        );
-        levelTop += Math.ceil(nodes.length / 2) * 140;
-      }
-      const skeleton: NonNullable<
-        Parameters<typeof convertToExcalidrawElements>[0]
-      > = [];
-      const colors = ["#edf4ff", "#edf7ef", "#fff4e5", "#f3edfb"];
-      for (const edge of diagram.edges) {
-        const from = positions.get(edge.from),
-          to = positions.get(edge.to);
-        if (!from || !to) continue;
-        const dx = to.x - from.x,
-          dy = to.y - from.y - 80;
-        skeleton.push({
-          type: "arrow",
-          x: from.x + 110,
-          y: from.y + 80,
-          points: [
-            [0, 0],
-            [dx, dy],
-          ],
-          strokeColor: "#8394a3",
-          strokeWidth: 1,
-          roughness: 0,
-          ...(edge.label
-            ? {
-                label: {
-                  text: edge.label,
-                  fontSize: 13,
-                  fontFamily: 2,
-                  strokeColor: "#57646d",
-                },
+type Props = {
+  diagram: RecordDiagram;
+  title: string;
+  seek?: (ms: number) => void;
+  seekLabel: string;
+};
+
+function Drawing({
+  scene,
+  title,
+  seek,
+  seekLabel,
+}: Omit<Props, "diagram"> & {
+  scene: DiagramLayout;
+}) {
+  const marker = useId().replace(/:/g, "");
+  const { width, height, edges, nodes } = scene;
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox={`0 0 ${width} ${height}`}
+      width={width}
+      height={height}
+      role="group"
+      aria-label={title}
+      fontFamily="system-ui, sans-serif"
+      textAnchor="middle"
+    >
+      <defs>
+        <marker
+          id={marker}
+          markerWidth="7"
+          markerHeight="7"
+          refX="6"
+          refY="3.5"
+          orient="auto"
+        >
+          <path d="M0 0 L7 3.5 L0 7 L1.8 3.5Z" fill="#779185" />
+        </marker>
+      </defs>
+      {edges.map(({ points }, i) => (
+        <polyline
+          key={i}
+          points={points.map((p) => p.x + "," + p.y).join(" ")}
+          fill="none"
+          stroke="#779185"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+          markerEnd={`url(#${marker})`}
+        />
+      ))}
+      {edges.map(
+        ({ x, y, width, height, lines }, i) =>
+          lines.length > 0 && (
+            <g key={i} transform={`translate(${x} ${y})`}>
+              <rect
+                x={-width / 2}
+                y={-height / 2}
+                width={width}
+                height={height}
+                rx="6"
+                fill="white"
+              />
+              {lines.map((line, j) => (
+                <text
+                  key={j}
+                  y={-height / 2 + 16 + j * 17}
+                  fill="#52675f"
+                  fontSize="12"
+                >
+                  {line}
+                </text>
+              ))}
+            </g>
+          ),
+      )}
+      {nodes.map(
+        ({ id, x, y, width, height, lines, label, startMs, color }) => {
+          const jump =
+            seek && startMs != null ? () => seek(startMs) : undefined;
+          return (
+            <g
+              key={id}
+              transform={`translate(${x} ${y})`}
+              role={jump ? "button" : undefined}
+              tabIndex={jump ? 0 : undefined}
+              aria-label={
+                jump
+                  ? seekLabel + " " + time(startMs!) + " " + label
+                  : undefined
               }
-            : {}),
-        });
-      }
-      diagram.nodes.forEach((node, index) => {
-        const position = positions.get(node.id)!;
-        skeleton.push({
-          type: "rectangle",
-          id: node.id,
-          x: position.x,
-          y: position.y,
-          width: 220,
-          height: 80,
-          roundness: { type: 3 },
-          backgroundColor: colors[index % colors.length],
-          fillStyle: "solid",
-          strokeColor: "#a1b0b8",
-          strokeWidth: 1,
-          roughness: 0,
-          label: {
-            text: node.label,
-            fontSize: 16,
-            fontFamily: 2,
-            strokeColor: "#283a44",
-          },
-        });
-      });
-      const elements = convertToExcalidrawElements(skeleton);
-      const svg = await exportToSvg({
-        elements,
-        files: {},
-        appState: { exportBackground: false },
-        skipInliningFonts: true,
-        exportPadding: 24,
-      });
-      if (disposed) return;
-      svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", "内容关系图");
-      svg.style.width = "100%";
-      svg.style.height = "auto";
-      surface.current?.replaceChildren(svg);
-      expandedSurface.current?.replaceChildren(svg.cloneNode(true));
-      setScene(
-        serializeAsJSON(
-          elements,
-          { viewBackgroundColor: "#ffffff" },
-          {},
-          "local",
-        ),
-      );
-    })().catch((reason) => {
-      if (!disposed) setError(formatError(reason));
-    });
-    return () => {
-      disposed = true;
-    };
+              onClick={jump}
+              onKeyDown={
+                jump &&
+                ((e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    jump();
+                  }
+                })
+              }
+            >
+              <rect
+                width={width}
+                height={height}
+                rx="12"
+                fill={color[0]}
+                stroke={color[1]}
+              />
+              {lines.map((line, j) => (
+                <text
+                  key={j}
+                  x={width / 2}
+                  y={28 + j * 21}
+                  fontSize="15"
+                  fontWeight="600"
+                  fill={color[2]}
+                >
+                  {line}
+                </text>
+              ))}
+              {startMs != null && (
+                <text
+                  x={width / 2}
+                  y={height - 13}
+                  fill={color[2]}
+                  fontSize="12"
+                >
+                  {time(startMs)}
+                </text>
+              )}
+            </g>
+          );
+        },
+      )}
+    </svg>
+  );
+}
+
+async function exportScene(scene: DiagramLayout) {
+  const { convertToExcalidrawElements, serializeAsJSON } =
+    await import("@excalidraw/excalidraw");
+  const elements = convertToExcalidrawElements([
+    ...scene.edges.map(({ points, lines }) => ({
+      type: "arrow" as const,
+      x: points[0].x,
+      y: points[0].y,
+      points: points.map(
+        (p) => [p.x - points[0].x, p.y - points[0].y] as [number, number],
+      ),
+      strokeColor: "#779185",
+      strokeWidth: 1,
+      roughness: 0,
+      ...(lines.length
+        ? { label: { text: lines.join("\n"), fontSize: 12, fontFamily: 2 } }
+        : {}),
+    })),
+    ...scene.nodes.map(({ x, y, width, height, color, lines, startMs }) => ({
+      type: "rectangle" as const,
+      x,
+      y,
+      width,
+      height,
+      roundness: { type: 3 as const },
+      fillStyle: "solid" as const,
+      backgroundColor: color[0],
+      strokeColor: color[1],
+      strokeWidth: 1,
+      roughness: 0,
+      label: {
+        text: lines.join("\n") + (startMs == null ? "" : "\n" + time(startMs)),
+        fontSize: 15,
+        fontFamily: 2,
+        strokeColor: color[2],
+      },
+    })),
+  ]);
+  const json = serializeAsJSON(
+    elements,
+    { viewBackgroundColor: "#ffffff" },
+    {},
+    "local",
+  );
+  downloadBlob(
+    new Blob([json], { type: "application/json" }),
+    "会议关系图.excalidraw",
+  );
+}
+
+export function MeetingDiagram({ diagram, title, seek, seekLabel }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const scene = useMemo(() => {
+    try {
+      return diagramLayout(diagram);
+    } catch {
+      // Layout failures must never take down the transcript or player.
+      return null;
+    }
   }, [diagram]);
-  function download() {
+  if (!scene) return <p role="status">{title} 暂时无法绘制。</p>;
+  function saveSvg() {
+    const svg = surface.current
+      ?.querySelector("svg")
+      ?.cloneNode(true) as SVGSVGElement;
+    if (!svg) return;
+    for (const target of svg.querySelectorAll('[role="button"]')) {
+      target.removeAttribute("role");
+      target.removeAttribute("tabindex");
+    }
     downloadBlob(
-      new Blob([scene], { type: "application/json" }),
-      "会议关系图.excalidraw",
+      new Blob([new XMLSerializer().serializeToString(svg)], {
+        type: "image/svg+xml",
+      }),
+      "会议关系图.svg",
     );
   }
   return (
-    <figure className="meeting-diagram">
+    <figure
+      className="meeting-diagram"
+      style={{ "--figure-width": scene.width + "px" } as CSSProperties}
+    >
       <figcaption>
-        <strong>内容关系图</strong>
-        <span>Excalidraw</span>
+        <Network size={15} />
+        <strong>{title}</strong>
         <button
           className="ghost small"
-          disabled={!scene}
-          onClick={() => dialog.current?.showModal()}
+          onClick={() => {
+            setExpanded(true);
+            dialog.current?.showModal();
+          }}
         >
-          放大
+          <Maximize2 size={13} /> 放大
         </button>
-        <button className="ghost small" disabled={!scene} onClick={download}>
-          下载图稿
+        <button className="ghost small" onClick={saveSvg} title="下载 SVG 图片">
+          <Download size={13} /> SVG
+        </button>
+        <button
+          className="ghost small"
+          disabled={saving}
+          title="下载可编辑的 Excalidraw 图稿"
+          onClick={async () => {
+            setSaving(true);
+            setError(false);
+            try {
+              await exportScene(scene);
+            } catch {
+              setError(true);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? "导出中…" : "下载图稿"}
         </button>
       </figcaption>
-      {error ? (
-        <p role="status">关系图暂时无法显示。</p>
-      ) : (
-        !scene && <p>正在绘图…</p>
-      )}
-      <div ref={surface} className="meeting-diagram-surface" />
-      <dialog ref={dialog} className="meeting-diagram-dialog">
+      <div className="meeting-diagram-surface" ref={surface}>
+        <Drawing
+          scene={scene}
+          title={title}
+          seek={seek}
+          seekLabel={seekLabel}
+        />
+      </div>
+      {error && <p role="status">图稿导出失败，请重试或下载 SVG。</p>}
+      <dialog
+        ref={dialog}
+        className="meeting-diagram-dialog"
+        onClose={() => setExpanded(false)}
+      >
         <header>
-          <strong>内容关系图</strong>
+          <strong>{title}</strong>
           <button onClick={() => dialog.current?.close()}>关闭</button>
         </header>
-        <div ref={expandedSurface} />
+        {expanded && (
+          <Drawing
+            scene={scene}
+            title={title}
+            seekLabel={seekLabel}
+            seek={
+              seek &&
+              ((ms) => {
+                dialog.current?.close();
+                seek(ms);
+              })
+            }
+          />
+        )}
       </dialog>
     </figure>
   );
