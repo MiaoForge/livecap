@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
-import { playPcm } from "./pcmPlayback";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { pcmRecording, playPcm } from "./pcmPlayback";
 import { recordingReader } from "./recordingReader";
 
 export function usePcmPlayback(
@@ -9,6 +9,7 @@ export function usePcmPlayback(
   setBuffering: (waiting: boolean) => void,
   onError: (error: unknown) => void,
 ) {
+  const recording = useMemo(() => pcmRecording(recordingReader(id)), [id]);
   const context = useRef<AudioContext | null>(null);
   const request = useRef<AbortController | null>(null);
   const cursor = useRef(0);
@@ -43,7 +44,7 @@ export function usePcmPlayback(
         context.current ??= new AudioContext();
         await playPcm(
           context.current,
-          recordingReader(id),
+          recording,
           controller.signal,
           cursor.current,
           rate,
@@ -60,7 +61,7 @@ export function usePcmPlayback(
         if (!controller.signal.aborted) pause();
       }
     },
-    [id, onError, pause, setBuffering, setPlaying, setPosition],
+    [recording, onError, pause, setBuffering, setPlaying, setPosition],
   );
 
   return { start, pause, changeRate: (rate: number) => start(null, rate) };

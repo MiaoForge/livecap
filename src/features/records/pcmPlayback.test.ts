@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { playPcm } from "./pcmPlayback";
+import { pcmRecording, playPcm } from "./pcmPlayback";
 
 const rate = 24000;
 const second = rate * 2;
@@ -75,7 +75,7 @@ it("starts near the end of an hour before the next read resolves", async () => {
   });
   const result = playPcm(
     context,
-    read,
+    pcmRecording(read),
     controller.signal,
     start * 1000,
     2,
@@ -106,7 +106,7 @@ it("bounds read-ahead and schedules the final partial buffer", async () => {
   const update = vi.fn();
   const result = playPcm(
     context,
-    read,
+    pcmRecording(read),
     new AbortController().signal,
     0,
     2,
@@ -130,7 +130,9 @@ it("stops both queued buffers immediately on seek or pause", async () => {
   const controller = new AbortController();
   const result = playPcm(
     context,
-    async (offset, length) => (offset ? new ArrayBuffer(length) : header(60)),
+    pcmRecording(async (offset, length) =>
+      offset ? new ArrayBuffer(length) : header(60),
+    ),
     controller.signal,
     0,
     1,
@@ -147,7 +149,7 @@ it("rejects unsupported or truncated PCM", async () => {
   const start = (data: ArrayBuffer) =>
     playPcm(
       context,
-      async (offset) => (offset ? new ArrayBuffer(0) : data),
+      pcmRecording(async (offset) => (offset ? new ArrayBuffer(0) : data)),
       new AbortController().signal,
       0,
       1,
@@ -166,7 +168,9 @@ it("captures the source time between ticks at 2x", async () => {
   const update = vi.fn();
   const result = playPcm(
     context,
-    async (offset, length) => (offset ? new ArrayBuffer(length) : header(60)),
+    pcmRecording(async (offset, length) =>
+      offset ? new ArrayBuffer(length) : header(60),
+    ),
     controller.signal,
     10000,
     2,
@@ -177,4 +181,27 @@ it("captures the source time between ticks at 2x", async () => {
   controller.abort();
   expect(update).toHaveBeenLastCalledWith(10250, false);
   await result;
+});
+
+it("shares one header read across seeks and retries bad headers", async () => {
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(Error("read failed"))
+    .mockResolvedValueOnce(new ArrayBuffer(0))
+    .mockResolvedValue(header(60));
+  const recording = pcmRecording(read);
+  await expect(recording.format()).rejects.toThrow("read failed");
+  await expect(recording.format()).rejects.toThrow("格式");
+  const { context, sources } = clock();
+  const update = vi.fn();
+  const seekEnd = () =>
+    playPcm(context, recording, new AbortController().signal, 60000, 1, update);
+  await Promise.all([seekEnd(), seekEnd()]);
+  await seekEnd();
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(update).toHaveBeenCalledTimes(3);
+  expect(update).toHaveBeenLastCalledWith(60000, false);
+  expect(sources).toHaveLength(0);
+  await pcmRecording(read).format();
+  expect(read).toHaveBeenCalledTimes(4);
 });

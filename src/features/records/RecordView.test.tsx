@@ -43,6 +43,8 @@ it("exposes a seekable local source and download on first render", () => {
   expect(html).toContain('src="recording://localhost/17.wav"');
   expect(html).toContain('preload="metadata"');
   expect(html).toContain("↓ 下载");
+  expect(html).toContain('aria-valuetext="0:00:00 / 1:00:00"');
+  expect(html).toContain('max="3600000"');
   expect(html).not.toMatch(/aria-label="播放录音"[^>]*disabled/);
   expect(html).not.toMatch(/aria-label="播放进度"[^>]*disabled/);
 });

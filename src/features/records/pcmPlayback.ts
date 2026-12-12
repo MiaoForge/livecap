@@ -26,9 +26,27 @@ function pcmFormat(bytes: ArrayBuffer) {
   return { rate, frames: length / 2 };
 }
 
+// A finalized recording is immutable. Share the pending format read across
+// restarts, but let the user retry after a failed read or malformed header.
+export function pcmRecording(read: ReadChunk) {
+  let format: Promise<ReturnType<typeof pcmFormat>> | undefined;
+  return {
+    read,
+    format() {
+      format ??= read(0, HEADER)
+        .then((bytes) => pcmFormat(audioBuffer(bytes)))
+        .catch((error) => {
+          format = undefined;
+          throw error;
+        });
+      return format;
+    },
+  };
+}
+
 export async function playPcm(
   context: AudioContext,
-  read: ReadChunk,
+  recording: ReturnType<typeof pcmRecording>,
   signal: AbortSignal,
   startMs: number,
   speed: number,
@@ -56,9 +74,8 @@ export async function playPcm(
     if (signal.aborted) return;
     await context.resume();
     if (signal.aborted) return;
-    const header = audioBuffer(await read(0, HEADER));
+    const { rate, frames } = await recording.format();
     if (signal.aborted) return;
-    const { rate, frames } = pcmFormat(header);
     let frame = Math.min(frames, Math.floor((startMs * rate) / 1000));
     const firstFrame = frame;
     const stretch = createTimeStretch(rate, speed);
@@ -72,7 +89,9 @@ export async function playPcm(
         if (signal.aborted) return;
       }
       const count = Math.min(rate * 2, frames - frame);
-      const bytes = audioBuffer(await read(HEADER + frame * 2, count * 2));
+      const bytes = audioBuffer(
+        await recording.read(HEADER + frame * 2, count * 2),
+      );
       if (signal.aborted) return;
       if (bytes.byteLength !== count * 2) throw Error("录音读取不完整。");
       const samples = new DataView(bytes);

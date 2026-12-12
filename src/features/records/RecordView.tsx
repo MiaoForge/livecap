@@ -27,6 +27,7 @@ import {
   recordTranscript,
 } from "../../domain/recordTranscript";
 import { RecordParagraphs } from "./RecordParagraph";
+import { PlaybackProgress } from "./PlaybackProgress";
 import { RecordingDownload } from "./RecordingDownload";
 import { setMediaSpeed } from "./mediaSpeed";
 import { usePcmPlayback } from "./usePcmPlayback";
@@ -265,7 +266,8 @@ export function RecordView({
         setPosition(ms);
         if (play) playMedia(player);
       } else {
-        pendingSeek.current = { ms, play };
+        pendingSeek.current = { ms, play: play || !!pendingSeek.current?.play };
+        setPosition(ms);
         setBuffering(true);
       }
     },
@@ -314,7 +316,6 @@ export function RecordView({
     const forced = citationJump !== lastCitationJump.current;
     if (!compare || currentIndex < 0 || (!forced && (!playing || !follow)))
       return;
-    if (forced && pendingSeek.current) return;
     const pane = transcriptPane.current;
     const sentenceNode =
       currentSentence >= 0
@@ -711,40 +712,35 @@ export function RecordView({
                     )}
                   </small>
                 </div>
-                <input
-                  aria-label="播放进度"
-                  type="range"
-                  min="0"
-                  max={Math.max(r.durationMs, 1)}
-                  value={position}
-                  onChange={(e) => seek(Number(e.target.value))}
+                <PlaybackProgress
+                  position={position}
+                  duration={r.durationMs}
                   disabled={!r.audioAvailable || audioFailed}
-                />
-                <div className="audio-controls">
-                  <button
-                    aria-label={playing ? "暂停录音" : "播放录音"}
-                    disabled={!r.audioAvailable || audioFailed}
-                    onClick={() => {
-                      if (fallback) {
-                        if (playing) pauseSamples();
-                        else
-                          void playSamples(
-                            position >= r.durationMs ? 0 : position,
-                            rate,
-                          );
-                      } else if (audio.current) {
-                        if (playing) {
-                          wantsPlayback.current = false;
-                          audio.current.pause();
-                        } else playMedia(audio.current);
-                      }
-                    }}
-                  >
-                    {playing ? <Pause /> : <Play />}
-                  </button>
-                  <span>
-                    {time(position)} / {time(r.durationMs)}
-                  </span>
+                  seek={seek}
+                  playButton={
+                    <button
+                      aria-label={playing ? "暂停录音" : "播放录音"}
+                      disabled={!r.audioAvailable || audioFailed}
+                      onClick={() => {
+                        if (fallback) {
+                          if (playing) pauseSamples();
+                          else
+                            void playSamples(
+                              position >= r.durationMs ? 0 : position,
+                              rate,
+                            );
+                        } else if (audio.current) {
+                          if (playing) {
+                            wantsPlayback.current = false;
+                            audio.current.pause();
+                          } else playMedia(audio.current);
+                        }
+                      }}
+                    >
+                      {playing ? <Pause /> : <Play />}
+                    </button>
+                  }
+                >
                   <span className="audio-spacer" />
                   <button
                     aria-pressed={follow}
@@ -773,7 +769,7 @@ export function RecordView({
                   {r.audioAvailable && (
                     <RecordingDownload id={r.id} title={r.title} fail={fail} />
                   )}
-                </div>
+                </PlaybackProgress>
               </div>
               <div className="native-source-heading">
                 <h3>原文与翻译</h3>

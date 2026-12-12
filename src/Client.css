@@ -1448,8 +1448,9 @@ h1 {
 .audio-player #audio-seek {
   display: block;
   width: 100%;
-  height: 4px;
-  margin: 10px 0 17px;
+  height: 24px;
+  margin: 0 0 7px;
+  touch-action: pan-y;
 }
 
 .audio-controls {
@@ -1480,8 +1481,8 @@ h1 {
 }
 
 .audio-controls #audio-clock {
-  font-size: 10px;
-  color: #8b9880;
+  font-size: 12px;
+  color: #53644b;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1885,12 +1886,12 @@ h1 {
 .audio-player #audio-seek {
   appearance: none;
   border-radius: 4px;
-  height: 4px;
   background: linear-gradient(
-    to right,
-    #86a46b 0 var(--played, 0%),
-    #dbe5d3 var(--played, 0%) 100%
-  );
+      to right,
+      #86a46b 0 var(--played, 0%),
+      #dbe5d3 var(--played, 0%) 100%
+    )
+    center / 100% 4px no-repeat;
 }
 
 .audio-player #audio-seek::-webkit-slider-thumb {
@@ -3540,6 +3541,7 @@ main {
 }
 
 .native-record .audio-controls {
+  flex-wrap: wrap;
   gap: 10px;
 }
 
