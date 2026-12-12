@@ -123,6 +123,22 @@ feed mutex. OpenAI commits the active turn and clears pre-roll on pause; Soniox
 sends manual finalization and filters its control token. Both keep the
 connection alive with periodic keepalive frames while paused.
 
+## Recording playback
+
+The main window requests WAV audio by record ID through the local
+[`recording` protocol](../src-tauri/src/recording_stream.rs). The native handler
+looks up the recording, then reads at most 256 KiB per response on a blocking
+worker. The media element requests metadata first and can seek directly to a
+later byte range. No local network listener is required.
+
+When the WebView cannot play the stream, the
+[PCM player](../src/features/records/pcmPlayback.ts) reads the 44-byte header
+written by Livecap and requests mono PCM16 samples at the selected position. It
+schedules at most two buffers of two seconds each on the Web Audio clock.
+Changing speed in this mode also changes pitch. Only an explicit
+[download](../src/features/records/RecordingDownload.tsx) assembles the entire
+WAV into a blob.
+
 ## Storage, knowledge & credentials
 
 - **SQLite (`livecap.sqlite3`)**: Opened in WAL mode with a 5 s `busy_timeout`,

@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "../../api/client";
 import type { RecordDetail } from "../../api/client";
 import { replayCaptionFrames, exportCaptions } from "../../domain/captions";
@@ -22,7 +23,8 @@ import {
   type RecordLanguage,
 } from "../../domain/recordSearch";
 import { RecordParagraph } from "./RecordParagraph";
-import { loadRecording } from "./audioBytes";
+import { RecordingDownload } from "./RecordingDownload";
+import { usePcmPlayback } from "./usePcmPlayback";
 import { timedSentences } from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
@@ -63,10 +65,9 @@ export function RecordView({
     [notes, setNotes] = useState(r.notes || ""),
     [editing, setEditing] = useState(false),
     [title, setTitle] = useState(r.title),
-    [audioUrl, setAudioUrl] = useState(""),
-    [audioProgress, setAudioProgress] = useState(0),
+    [fallback, setFallback] = useState(false),
+    [buffering, setBuffering] = useState(false),
     [audioFailed, setAudioFailed] = useState(false),
-    [audioAttempt, setAudioAttempt] = useState(0),
     [playing, setPlaying] = useState(false),
     [position, setPosition] = useState(0),
     [rate, setRate] = useState(1),
@@ -148,39 +149,74 @@ export function RecordView({
     () => searchRecord(originals, translations, language, search),
     [originals, translations, language, search],
   );
+  const audioUrl = useMemo(() => {
+    if (!r.audioAvailable || fallback) return "";
+    return convertFileSrc(r.id + ".wav", "recording");
+  }, [r.audioAvailable, r.id, fallback]);
+  const playbackError = useCallback(
+    (error: unknown) => {
+      pendingSeek.current = null;
+      setAudioFailed(true);
+      fail(error);
+    },
+    [fail],
+  );
+  const { start: playSamples, pause: pauseSamples } = usePcmPlayback(
+    r.id,
+    setPosition,
+    setPlaying,
+    setBuffering,
+    playbackError,
+  );
+
+  const wantsPlayback = useRef(false);
   useEffect(() => {
-    if (!r.audioAvailable) return;
-    const controller = new AbortController();
-    let url: string | undefined;
-    setAudioUrl("");
-    setAudioProgress(0);
-    setAudioFailed(false);
-    void loadRecording(
-      (offset, length) =>
-        api<ArrayBuffer | number[]>("read_record_audio", {
-          id: r.id,
-          offset,
-          length,
-        }),
-      controller.signal,
-      setAudioProgress,
-    )
-      .then((blob) => {
-        if (!blob || controller.signal.aborted) return;
-        url = URL.createObjectURL(blob);
-        setAudioUrl(url);
-      })
-      .catch((error) => {
-        if (controller.signal.aborted) return;
-        pendingSeek.current = null;
-        setAudioFailed(true);
+    const player = audio.current;
+    return () => player?.pause();
+  }, [audioUrl]);
+
+  const switchToSamples = useCallback(
+    (player: HTMLAudioElement, resume = wantsPlayback.current) => {
+      if (!audioUrl || audio.current !== player) return;
+      const request = pendingSeek.current;
+      pendingSeek.current = null;
+      const ms = request?.ms ?? player.currentTime * 1000;
+      player.pause();
+      setBuffering(false);
+      setPlaying(false);
+      setPosition(ms);
+      setFallback(true);
+      if (request?.play || resume) void playSamples(ms, rate);
+    },
+    [audioUrl, playSamples, rate],
+  );
+
+  // Some media engines never report an error after an unsupported seek.
+  useEffect(() => {
+    const player = audio.current;
+    if (!buffering || !player) return;
+    const timer = window.setTimeout(() => switchToSamples(player), 4000);
+    return () => window.clearTimeout(timer);
+  }, [buffering, switchToSamples]);
+
+  const playMedia = useCallback(
+    (player: HTMLAudioElement) => {
+      wantsPlayback.current = true;
+      setBuffering(true);
+      void player.play().catch((error) => {
+        if (audio.current !== player || error.name === "AbortError") return;
+        if (error.name === "NotSupportedError") {
+          switchToSamples(player);
+          return;
+        }
+        wantsPlayback.current = false;
+        setBuffering(false);
         fail(error);
       });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [r.id, r.audioAvailable, audioAttempt]);
+    },
+    [fail, switchToSamples],
+  );
+
   const save = async (patch: Record<string, unknown>) => {
     try {
       onChange(await api<RecordDetail>("update_record", { id: r.id, patch }));
@@ -195,17 +231,23 @@ export function RecordView({
     (ms: number, play = false) => {
       if (!r.audioAvailable) return;
       setCompare(true);
-      if (audioFailed) setAudioAttempt((value) => value + 1);
+      if (fallback) {
+        setAudioFailed(false);
+        setPosition(ms);
+        if (play || playing) void playSamples(ms, rate);
+        return;
+      }
       const player = audio.current;
-      if (!audioFailed && player && player.readyState > 0) {
+      if (player && player.readyState > 0) {
         player.currentTime = ms / 1000;
         setPosition(ms);
-        if (play) void player.play().catch(fail);
+        if (play) playMedia(player);
       } else {
         pendingSeek.current = { ms, play };
+        setBuffering(true);
       }
     },
-    [r.audioAvailable, audioFailed, fail],
+    [r.audioAvailable, playMedia, fallback, playing, playSamples, rate],
   );
   function listenFromCitation(ms: number) {
     setLanguage((value) => (value === "translation" ? "original" : value));
@@ -297,31 +339,52 @@ export function RecordView({
   }
   return (
     <div className="native-record">
-      <audio
-        ref={audio}
-        src={audioUrl || undefined}
-        onLoadedMetadata={(event) => {
-          event.currentTarget.playbackRate = rate;
-          const request = pendingSeek.current;
-          if (request) {
-            pendingSeek.current = null;
-            seek(request.ms, request.play);
+      {audioUrl && (
+        <audio
+          ref={audio}
+          preload="metadata"
+          src={audioUrl}
+          onLoadedMetadata={(event) => {
+            const player = event.currentTarget;
+            if (
+              !Number.isFinite(player.duration) ||
+              player.duration * 1000 + 500 < r.durationMs
+            ) {
+              switchToSamples(player);
+              return;
+            }
+            player.playbackRate = rate;
+            const request = pendingSeek.current;
+            if (request) {
+              pendingSeek.current = null;
+              seek(request.ms, request.play);
+            }
+          }}
+          onTimeUpdate={(event) =>
+            setPosition(event.currentTarget.currentTime * 1000)
           }
-        }}
-        onTimeUpdate={() =>
-          setPosition((audio.current?.currentTime || 0) * 1000)
-        }
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onError={() => {
-          if (!audioUrl) return;
-          pendingSeek.current = null;
-          setPlaying(false);
-          setAudioFailed(true);
-          fail("无法播放这条录音。");
-        }}
-      />
+          onPlay={() => setPlaying(true)}
+          onWaiting={() => setBuffering(true)}
+          onPlaying={() => setBuffering(false)}
+          onCanPlay={() => setBuffering(false)}
+          onSeeking={() => setBuffering(true)}
+          onSeeked={() => setBuffering(false)}
+          onPause={() => {
+            setPlaying(false);
+            setBuffering(false);
+          }}
+          onEnded={(event) => {
+            const player = event.currentTarget;
+            if (player.currentTime * 1000 + 500 < r.durationMs)
+              switchToSamples(player, true);
+            else {
+              wantsPlayback.current = false;
+              setPlaying(false);
+            }
+          }}
+          onError={(event) => switchToSamples(event.currentTarget)}
+        />
+      )}
       <header className="native-record-heading">
         <button
           className="record-back"
@@ -369,7 +432,10 @@ export function RecordView({
           aria-label="切换原文对照"
           onClick={() => {
             if (compare) {
+              wantsPlayback.current = false;
+              setBuffering(false);
               audio.current?.pause();
+              if (fallback) pauseSamples();
               pendingSeek.current = null;
             }
             setCompare(!compare);
@@ -595,14 +661,17 @@ export function RecordView({
                     ) : audioFailed ? (
                       <button
                         className="ghost"
-                        onClick={() => setAudioAttempt((value) => value + 1)}
+                        onClick={() => {
+                          setAudioFailed(false);
+                          void playSamples(position, rate);
+                        }}
                       >
                         重新加载录音
                       </button>
-                    ) : audioUrl ? (
-                      "本地录音"
+                    ) : buffering ? (
+                      "正在缓冲…"
                     ) : (
-                      `正在加载… ${audioProgress}%`
+                      "本地录音"
                     )}
                   </small>
                 </div>
@@ -613,16 +682,25 @@ export function RecordView({
                   max={Math.max(r.durationMs, 1)}
                   value={position}
                   onChange={(e) => seek(Number(e.target.value))}
-                  disabled={!audioUrl || audioFailed}
+                  disabled={!r.audioAvailable || audioFailed}
                 />
                 <div className="audio-controls">
                   <button
                     aria-label={playing ? "暂停录音" : "播放录音"}
-                    disabled={!audioUrl || audioFailed}
+                    disabled={!r.audioAvailable || audioFailed}
                     onClick={() => {
-                      if (audio.current) {
-                        if (playing) audio.current.pause();
-                        else void audio.current.play().catch(fail);
+                      if (fallback) {
+                        if (playing) pauseSamples();
+                        else
+                          void playSamples(
+                            position >= r.durationMs ? 0 : position,
+                            rate,
+                          );
+                      } else if (audio.current) {
+                        if (playing) {
+                          wantsPlayback.current = false;
+                          audio.current.pause();
+                        } else playMedia(audio.current);
                       }
                     }}
                   >
@@ -644,6 +722,7 @@ export function RecordView({
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       setRate(v);
+                      if (fallback && playing) void playSamples(position, v);
                       if (audio.current) audio.current.playbackRate = v;
                     }}
                   >
@@ -653,10 +732,8 @@ export function RecordView({
                       </option>
                     ))}
                   </select>
-                  {audioUrl && (
-                    <a href={audioUrl} download={r.title + ".wav"}>
-                      ↓ 下载
-                    </a>
+                  {r.audioAvailable && (
+                    <RecordingDownload id={r.id} title={r.title} fail={fail} />
                   )}
                 </div>
               </div>

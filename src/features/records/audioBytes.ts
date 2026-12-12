@@ -1,13 +1,13 @@
 const CHUNK_SIZE = 1024 * 1024;
 
-type ReadChunk = (
+export type ReadChunk = (
   offset: number,
   length: number,
 ) => Promise<ArrayBuffer | number[]>;
 
 // Livecap finalizes the RIFF size before publishing a recording. The size
 // excludes the first 8 bytes and lets us detect short reads, even at EOF.
-function recordingSize(buffer: ArrayBuffer) {
+export function recordingSize(buffer: ArrayBuffer) {
   const header = new DataView(buffer);
   if (
     buffer.byteLength < 44 ||
@@ -33,10 +33,7 @@ export async function loadRecording(
       total === undefined ? CHUNK_SIZE : Math.min(CHUNK_SIZE, total - offset);
     const result = await read(offset, length);
     if (signal.aborted) return;
-    // Tauri's message bridge can deliver raw bytes as a numeric array.
-    const buffer = Array.isArray(result)
-      ? new Uint8Array(result).buffer
-      : result;
+    const buffer = audioBuffer(result);
     total ??= recordingSize(buffer);
     if (buffer.byteLength !== Math.min(length, total - offset))
       throw Error("录音读取不完整。");
@@ -49,4 +46,9 @@ export async function loadRecording(
     }
   }
   return new Blob(chunks, { type: "audio/wav" });
+}
+
+// Tauri's message bridge can deliver raw bytes as a numeric array.
+export function audioBuffer(result: ArrayBuffer | number[]) {
+  return Array.isArray(result) ? new Uint8Array(result).buffer : result;
 }
