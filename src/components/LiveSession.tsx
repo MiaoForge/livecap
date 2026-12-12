@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import {
   ArrowDown,
   AudioLines,
@@ -16,7 +16,6 @@ import { isActiveSessionStatus, money, time } from "../lib/format";
 import type { LiveSummary, Usage } from "../api/client";
 import { useTranscriptFollow } from "../hooks/useTranscriptFollow";
 import { selectSessionTranscript } from "../domain/sessionPresentation";
-import type { SessionLine } from "../domain/sessionPresentation";
 import { LiveSummaryPanel } from "./LiveSummaryPanel";
 import { languageName } from "../features/settings/ProductSettings";
 
@@ -36,22 +35,57 @@ type Props = {
   onSettings: () => void;
 };
 
-function Speaker({
-  line,
-  captions,
-}: {
-  line: SessionLine;
-  captions: CaptionState;
-}) {
+type SpeechProps = {
+  lane: "original" | "translation";
+  text: string;
+  speaker?: string;
+  startMs?: number;
+  draft: boolean;
+  sourceId?: string;
+  highlighted?: boolean;
+  onJump?: (id: string) => void;
+};
+
+const Speech = memo(function Speech({
+  lane,
+  text,
+  speaker,
+  startMs,
+  draft,
+  sourceId,
+  highlighted,
+  onJump,
+}: SpeechProps) {
+  const original = lane === "original";
+  const classes = ["session-speech", lane];
+  if (draft) classes.push("draft");
+  if (highlighted) classes.push("highlighted");
   return (
-    <span className="session-speaker">
-      {line.segment.speaker
-        ? captions.speakerNames[line.segment.speaker] ||
-          `说话人 ${line.segment.speaker}`
-        : "发言"}
-    </span>
+    <article
+      data-session-source={original ? sourceId : undefined}
+      className={classes.join(" ")}
+    >
+      <header>
+        <span className="session-speaker">{speaker || "发言"}</span>
+        {startMs != null && <span>{time(startMs)}</span>}
+        {sourceId && onJump && (
+          <button
+            onClick={() => onJump(sourceId)}
+            aria-label="定位这段译文的原文"
+          >
+            原文 ↗
+          </button>
+        )}
+        {draft && (
+          <span className="session-draft-label">
+            {original ? "录入中" : "翻译中"}
+          </span>
+        )}
+      </header>
+      <p>{text}</p>
+    </article>
   );
-}
+});
 
 export function LiveSession({
   captions,
@@ -95,43 +129,29 @@ export function LiveSession({
       } as Record<string, string>
     )[status] || status;
   const updating = summary?.phase === "updating";
-  function jumpToOriginal(id?: string, ms?: number) {
-    let line = id
-      ? originals.find((entry) => entry.segment.id === id)
-      : undefined;
-    if (!line && ms != null) {
-      line =
-        originals.find(
-          (entry) =>
-            entry.segment.startMs != null &&
-            entry.segment.startMs <= ms &&
-            (entry.segment.endMs ?? entry.segment.startMs) >= ms,
-        ) ??
-        originals.find(
-          (entry) =>
-            entry.segment.startMs != null && entry.segment.startMs >= ms,
+  function speakerName(id?: string) {
+    return id ? captions.speakerNames[id] || `说话人 ${id}` : undefined;
+  }
+  const pauseReading = originalFollow.pause;
+  const jumpToOriginal = useCallback(
+    (id?: string) => {
+      const pane = originalsPane.current;
+      const node =
+        id &&
+        pane?.querySelector<HTMLElement>(
+          `[data-session-source="${CSS.escape(id)}"]`,
         );
-      const firstTime = originals.find((entry) => entry.segment.startMs != null)
-        ?.segment.startMs;
-      if (firstTime != null && ms < firstTime && captions.droppedSegments > 0)
-        line = undefined;
-    }
-    if (!line) {
-      setJumpNotice(
-        mode === "meeting"
-          ? "这段原文已超出实时显示范围，可在会后记录中查看。"
-          : "这段原文已超出本次字幕的显示范围。",
-      );
-      return;
-    }
-    const node = originalsPane.current?.querySelector<HTMLElement>(
-      `[data-session-source="${originals.indexOf(line)}"]`,
-    );
-    if (node) {
-      originalFollow.pause();
-      setHighlight(line.segment.id);
+      if (!node || !pane || !id) {
+        setJumpNotice(
+          mode === "meeting"
+            ? "这段原文已超出实时显示范围，可在会后记录中查看。"
+            : "这段原文已超出本次字幕的显示范围。",
+        );
+        return;
+      }
+      pauseReading();
+      setHighlight(id);
       setJumpNotice("");
-      const pane = originalsPane.current!;
       pane.scrollTo({
         top:
           pane.scrollTop +
@@ -142,7 +162,26 @@ export function LiveSession({
       });
       if (window.matchMedia("(max-width: 760px)").matches)
         pane.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
+    },
+    [mode, originalsPane, pauseReading],
+  );
+
+  function jumpToTime(ms: number) {
+    const firstTime = originals.find((entry) => entry.segment.startMs != null)
+      ?.segment.startMs;
+    if (firstTime != null && ms < firstTime && captions.droppedSegments > 0)
+      return jumpToOriginal();
+    const line =
+      originals.find(
+        ({ segment }) =>
+          segment.startMs != null &&
+          segment.startMs <= ms &&
+          (segment.endMs ?? segment.startMs) >= ms,
+      ) ??
+      originals.find(
+        ({ segment }) => segment.startMs != null && segment.startMs >= ms,
+      );
+    jumpToOriginal(line?.segment.id);
   }
   return (
     <div className="live-session">
@@ -292,30 +331,17 @@ export function LiveSession({
                       </p>
                     </div>
                   )}
-                  {translations.map((line) => (
-                    <article
-                      key={line.segment.id}
-                      className={`session-speech translation ${line.draft ? "draft" : ""}`}
-                    >
-                      <header>
-                        <Speaker line={line} captions={captions} />
-                        {line.segment.startMs != null && (
-                          <span>{time(line.segment.startMs)}</span>
-                        )}
-                        {line.sourceId && (
-                          <button
-                            onClick={() => jumpToOriginal(line.sourceId)}
-                            aria-label="定位这段译文的原文"
-                          >
-                            原文 ↗
-                          </button>
-                        )}
-                        {line.draft && (
-                          <span className="session-draft-label">翻译中</span>
-                        )}
-                      </header>
-                      <p>{line.segment.text}</p>
-                    </article>
+                  {translations.map(({ segment, draft, sourceId }) => (
+                    <Speech
+                      key={segment.id}
+                      lane="translation"
+                      text={segment.text}
+                      speaker={speakerName(segment.speaker)}
+                      startMs={segment.startMs}
+                      draft={draft}
+                      sourceId={sourceId}
+                      onJump={jumpToOriginal}
+                    />
                   ))}
                 </div>
               </div>
@@ -339,7 +365,7 @@ export function LiveSession({
                 summary={summary}
                 summaryEnabled={summaryEnabled}
                 active={active}
-                onJump={(ms) => jumpToOriginal(undefined, ms)}
+                onJump={jumpToTime}
                 onSettings={onSettings}
               />
             </div>
@@ -382,23 +408,17 @@ export function LiveSession({
                   <p>原文会持续录入，可随时向上回看。</p>
                 </div>
               )}
-              {originals.map((line, index) => (
-                <article
-                  data-session-source={index}
-                  key={line.segment.id}
-                  className={`session-speech original ${line.draft ? "draft" : ""} ${highlight === line.segment.id ? "highlighted" : ""}`}
-                >
-                  <header>
-                    <Speaker line={line} captions={captions} />
-                    {line.segment.startMs != null && (
-                      <span>{time(line.segment.startMs)}</span>
-                    )}
-                    {line.draft && (
-                      <span className="session-draft-label">录入中</span>
-                    )}
-                  </header>
-                  <p>{line.segment.text}</p>
-                </article>
+              {originals.map(({ segment, draft }) => (
+                <Speech
+                  key={segment.id}
+                  lane="original"
+                  text={segment.text}
+                  speaker={speakerName(segment.speaker)}
+                  startMs={segment.startMs}
+                  draft={draft}
+                  sourceId={segment.id}
+                  highlighted={highlight === segment.id}
+                />
               ))}
             </div>
           </div>

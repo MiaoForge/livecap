@@ -74,6 +74,50 @@ describe("live session workspace", () => {
     expect(html).toContain("结束会议");
   });
 
+  it("keeps draft jumps linked to the correct named speaker", () => {
+    const captions = createCaptionState();
+    captions.speakerNames = { "2": "Chen" };
+    captions.drafts = [
+      {
+        id: "source-a",
+        lane: "original",
+        text: "Hello",
+        providerItemId: "a",
+        speaker: "2",
+        revision: 1,
+      },
+      {
+        id: "translation-a",
+        lane: "translation",
+        text: "你好",
+        providerItemId: "a",
+        revision: 1,
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <LiveSession
+        captions={captions}
+        mode="meeting"
+        status="listening"
+        topic=""
+        targetLanguage="zh"
+        summaryEnabled={false}
+        summary={null}
+        usage={null}
+        busy={false}
+        onPause={noop}
+        onStop={noop}
+        onOverlay={noop}
+        onSettings={noop}
+      />,
+    );
+    expect(html.match(/data-session-source="source-a"/g)).toHaveLength(1);
+    expect(html.match(/>Chen</g)).toHaveLength(2);
+    expect(html).toContain('aria-label="定位这段译文的原文"');
+    expect(html).toContain("翻译中");
+    expect(html).toContain("录入中");
+  });
+
   it("keeps subtitle mode transient and does not offer meeting-only summaries", () => {
     const captions = createCaptionState();
     captions.droppedSegments = 1;

@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { KeyboardEvent, TouchEvent, UIEvent, WheelEvent } from "react";
 import { followsAfterScroll, scrollPosition } from "../domain/scrollFollowing";
 
@@ -20,10 +26,10 @@ export function useTranscriptFollow(content: unknown, visible = true) {
     element.scrollTop = element.scrollHeight;
     previousPosition.current = scrollPosition(element);
   }
-  function changeFollowing(next: boolean) {
+  const changeFollowing = useCallback((next: boolean) => {
     followingRef.current = next;
     setFollowing(next);
-  }
+  }, []);
   useLayoutEffect(() => {
     if (followingRef.current) syncToBottom();
   }, [content, visible, following]);
@@ -53,10 +59,10 @@ export function useTranscriptFollow(content: unknown, visible = true) {
     if (next && layoutChanged) syncToBottom();
     if (next !== followingRef.current) changeFollowing(next);
   }
-  function pauseForReader() {
+  const pauseForReader = useCallback(() => {
     if (pane.current) previousPosition.current = scrollPosition(pane.current);
     changeFollowing(false);
-  }
+  }, [changeFollowing]);
   function onWheel(event: WheelEvent<HTMLDivElement>) {
     if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) pauseForReader();
   }
