@@ -109,7 +109,7 @@ describe("session transcript presentation", () => {
   });
 });
 
-it("links provisional translations and omits jumps to evicted originals", () => {
+it("links drafts and omits jumps to evicted originals", () => {
   const captions = state();
   captions.confirmed = [
     target("past", "旧译文", "gone"),

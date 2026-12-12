@@ -60,6 +60,10 @@ describe("synthetic Soniox stream", () => {
     expect(state.drafts.map(({ text }) => text)).toEqual(["在"]);
 
     state = applyCaptionFrame(state, frames[3]);
+    expect(replayCaptionFrames(frames)).toEqual({
+      ...state,
+      historyLimit: Number.MAX_SAFE_INTEGER,
+    });
     expect(state.drafts).toEqual([]);
     expect(state.open).toEqual({});
     expect(exportCaptions(state)).toBe(
@@ -535,7 +539,7 @@ it("replays a sentence continued across audio batches with its matching final tr
   );
 });
 
-it("replays late translations with live segment IDs and session boundaries", () => {
+it("preserves live IDs and session boundaries during replay", () => {
   const item = (id: string, text: string, translated = false) =>
     token(text, {
       source_segment_id: id,
