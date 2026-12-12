@@ -3647,6 +3647,10 @@ body.caption-surface #root {
   flex-shrink: 0;
 }
 
+.record-copy {
+  margin-left: auto;
+}
+
 .record-edit,
 .record-copy {
   display: inline-flex;
@@ -4189,6 +4193,58 @@ body.caption-surface #root {
 .native-record .native-transcript-scroll,
 .native-record .native-document-scroll {
   padding-bottom: 58px;
+}
+
+.record-overview dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  gap: 12px;
+  margin: 0 0 22px;
+}
+
+.record-overview dt,
+.record-overview li > span {
+  color: #62725a;
+  font-size: 12px;
+}
+
+.record-overview dd {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-overview > h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.record-overview ol {
+  list-style: none;
+  margin: 6px 0 16px;
+  padding: 0;
+}
+
+.record-overview li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.record-overview li > :first-child {
+  min-width: 54px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-overview strong,
+.record-overview > p {
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 500;
 }
 
 .record-key-timeline {

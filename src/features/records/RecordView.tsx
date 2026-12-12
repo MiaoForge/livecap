@@ -26,6 +26,7 @@ import {
   correctedSource,
   recordTranscript,
 } from "../../domain/recordTranscript";
+import { RecordOverview, recordOverview, timelineText } from "./RecordOverview";
 import { RecordParagraphs } from "./RecordParagraph";
 import { PlaybackProgress } from "./PlaybackProgress";
 import { RecordingDownload } from "./RecordingDownload";
@@ -150,6 +151,16 @@ export function RecordView({
       ),
     [replayed, r.segmentEdits, r.transcriptText, r.legacyContent],
   );
+  const overview = useMemo(
+    () => (tab === "overview" ? recordOverview(r, originals, plainText) : null),
+    [tab, r, originals, plainText],
+  );
+  const showMinutes = useCallback(() => setTab("minutes"), []);
+  function copyText() {
+    if (overview) return overview.text;
+    if (tab === "timeline") return timelineText(r.timeline ?? []);
+    return editing ? notes : r.notes || transcript;
+  }
   const { rows, independent } = useMemo(
     () =>
       plainText
@@ -502,31 +513,36 @@ export function RecordView({
             </button>
           </div>
           <div className="record-reading-toolbar">
-            <select
-              aria-label="纪要阅读视图"
-              value={readView}
-              onChange={(e) => setReadView(e.target.value)}
-            >
-              <option value="visual">图文阅读</option>
-              <option value="plain">纯文本</option>
-            </select>
+            {tab === "minutes" && !editing && (
+              <select
+                aria-label="纪要阅读视图"
+                value={readView}
+                onChange={(e) => setReadView(e.target.value)}
+              >
+                <option value="visual">图文阅读</option>
+                <option value="plain">纯文本</option>
+              </select>
+            )}
             <button
+              disabled={tab === "timeline" && !r.timeline?.length}
               className="ghost small record-copy"
               onClick={() =>
-                void navigator.clipboard
-                  .writeText(
-                    editing && tab === "minutes"
-                      ? notes
-                      : r.notes || transcript,
-                  )
-                  .catch(fail)
+                void navigator.clipboard.writeText(copyText()).catch(fail)
               }
             >
               <Copy /> 复制
             </button>
           </div>
-          <div className="native-document-scroll">
-            {tab === "timeline" ? (
+          <div key={tab} className="native-document-scroll">
+            {overview ? (
+              <RecordOverview
+                overview={overview}
+                sourceTimes={r.noteSources}
+                listen={r.audioAvailable ? listenFromCitation : undefined}
+                hasNotes={!!r.notes.trim()}
+                onMinutes={showMinutes}
+              />
+            ) : tab === "timeline" ? (
               r.timeline?.length ? (
                 <ol className="record-key-timeline" aria-label="关键时间线">
                   {r.timeline.map((point, index) => (
@@ -603,7 +619,7 @@ export function RecordView({
                   取消
                 </button>
               </>
-            ) : r.notes || r.timeline?.length ? (
+            ) : r.notes.trim() || (r.diagram && readView === "visual") ? (
               <>
                 {readView === "visual" &&
                   (r.diagram ? (
@@ -623,11 +639,7 @@ export function RecordView({
                 {r.notes && (
                   <NotesDocument
                     plain={readView === "plain"}
-                    text={
-                      tab === "overview" && readView !== "plain"
-                        ? r.notes.split("\n", 18).join("\n")
-                        : r.notes
-                    }
+                    text={r.notes}
                     seek={r.audioAvailable ? listenFromCitation : undefined}
                     sourceTimes={r.noteSources}
                   />
