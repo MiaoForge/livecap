@@ -11,9 +11,12 @@ export function usePcmPlayback(
 ) {
   const context = useRef<AudioContext | null>(null);
   const request = useRef<AbortController | null>(null);
+  const cursor = useRef(0);
   useEffect(
     () => () => {
-      request.current?.abort();
+      const active = request.current;
+      request.current = null;
+      active?.abort();
       void context.current?.close();
       context.current = null;
     },
@@ -28,8 +31,10 @@ export function usePcmPlayback(
   }, [setPlaying, setBuffering]);
 
   const start = useCallback(
-    async (ms: number, rate: number) => {
+    async (ms: number | null, rate: number) => {
       request.current?.abort();
+      if (ms !== null) cursor.current = ms;
+      setPosition(cursor.current);
       const controller = new AbortController();
       request.current = controller;
       setPlaying(true);
@@ -40,9 +45,11 @@ export function usePcmPlayback(
           context.current,
           recordingReader(id),
           controller.signal,
-          ms,
+          cursor.current,
           rate,
           (position, buffering) => {
+            if (request.current !== controller) return;
+            cursor.current = position;
             setPosition(position);
             setBuffering(buffering);
           },
@@ -56,5 +63,5 @@ export function usePcmPlayback(
     [id, onError, pause, setBuffering, setPlaying, setPosition],
   );
 
-  return { start, pause };
+  return { start, pause, changeRate: (rate: number) => start(null, rate) };
 }

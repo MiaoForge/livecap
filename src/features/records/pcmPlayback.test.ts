@@ -47,7 +47,14 @@ function clock() {
       return source;
     },
   };
-  return { context: context as unknown as AudioContext, sources, samples };
+  return {
+    context: context as unknown as AudioContext,
+    sources,
+    samples,
+    advance: (seconds: number) => {
+      context.currentTime += seconds;
+    },
+  };
 }
 
 it("starts near the end of an hour before the next read resolves", async () => {
@@ -82,7 +89,8 @@ it("starts near the end of an hour before the next read resolves", async () => {
   ]);
   expect(samples[0][0]).toBe(-1);
   expect(sources[0].start).toHaveBeenCalledWith(5);
-  expect(sources[0].playbackRate.value).toBe(2);
+  expect(sources[0].playbackRate.value).toBe(1);
+  expect(samples[0]).toHaveLength(rate);
   controller.abort();
   expect(sources[0].stop).toHaveBeenCalled();
   release(new ArrayBuffer(second * 2));
@@ -110,7 +118,7 @@ it("bounds read-ahead and schedules the final partial buffer", async () => {
   sources[0].onended();
   await vi.waitFor(() => expect(sources).toHaveLength(3));
   expect(sources[2].start).toHaveBeenCalledWith(7);
-  expect(samples[2].length).toBe(rate);
+  expect(samples[2].length).toBe(rate / 2);
   sources[1].onended();
   sources[2].onended();
   await result;
@@ -150,4 +158,23 @@ it("rejects unsupported or truncated PCM", async () => {
   await expect(start(stereo)).rejects.toThrow("格式");
   await expect(start(header(1))).rejects.toThrow("不完整");
   expect(sources).toEqual([]);
+});
+
+it("captures the source time between ticks at 2x", async () => {
+  const { context, sources, advance } = clock();
+  const controller = new AbortController();
+  const update = vi.fn();
+  const result = playPcm(
+    context,
+    async (offset, length) => (offset ? new ArrayBuffer(length) : header(60)),
+    controller.signal,
+    10000,
+    2,
+    update,
+  );
+  await vi.waitFor(() => expect(sources).toHaveLength(2));
+  advance(0.125);
+  controller.abort();
+  expect(update).toHaveBeenLastCalledWith(10250, false);
+  await result;
 });

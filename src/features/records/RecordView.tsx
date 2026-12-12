@@ -24,6 +24,7 @@ import {
 } from "../../domain/recordSearch";
 import { RecordParagraph } from "./RecordParagraph";
 import { RecordingDownload } from "./RecordingDownload";
+import { setMediaSpeed } from "./mediaSpeed";
 import { usePcmPlayback } from "./usePcmPlayback";
 import { timedSentences } from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
@@ -161,7 +162,11 @@ export function RecordView({
     },
     [fail],
   );
-  const { start: playSamples, pause: pauseSamples } = usePcmPlayback(
+  const {
+    start: playSamples,
+    pause: pauseSamples,
+    changeRate,
+  } = usePcmPlayback(
     r.id,
     setPosition,
     setPlaying,
@@ -176,7 +181,11 @@ export function RecordView({
   }, [audioUrl]);
 
   const switchToSamples = useCallback(
-    (player: HTMLAudioElement, resume = wantsPlayback.current) => {
+    (
+      player: HTMLAudioElement,
+      resume = wantsPlayback.current,
+      speed = rate,
+    ) => {
       if (!audioUrl || audio.current !== player) return;
       const request = pendingSeek.current;
       pendingSeek.current = null;
@@ -186,7 +195,7 @@ export function RecordView({
       setPlaying(false);
       setPosition(ms);
       setFallback(true);
-      if (request?.play || resume) void playSamples(ms, rate);
+      if (request?.play || resume) void playSamples(ms, speed);
     },
     [audioUrl, playSamples, rate],
   );
@@ -353,7 +362,10 @@ export function RecordView({
               switchToSamples(player);
               return;
             }
-            player.playbackRate = rate;
+            if (!setMediaSpeed(player, rate)) {
+              switchToSamples(player);
+              return;
+            }
             const request = pendingSeek.current;
             if (request) {
               pendingSeek.current = null;
@@ -722,8 +734,10 @@ export function RecordView({
                     onChange={(e) => {
                       const v = Number(e.target.value);
                       setRate(v);
-                      if (fallback && playing) void playSamples(position, v);
-                      if (audio.current) audio.current.playbackRate = v;
+                      if (fallback && playing) void changeRate(v);
+                      const player = audio.current;
+                      if (player && !setMediaSpeed(player, v))
+                        switchToSamples(player, undefined, v);
                     }}
                   >
                     {[0.75, 1, 1.25, 1.5, 2].map((n) => (

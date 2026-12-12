@@ -134,8 +134,14 @@ later byte range. No local network listener is required.
 When the WebView cannot play the stream, the
 [PCM player](../src/features/records/pcmPlayback.ts) reads the 44-byte header
 written by Livecap and requests mono PCM16 samples at the selected position. It
-schedules at most two buffers of two seconds each on the Web Audio clock.
-Changing speed in this mode also changes pitch. Only an explicit
+reads two seconds of source audio per chunk and schedules at most two buffers on
+the Web Audio clock.
+
+The media element enables pitch preservation. If that control is missing or the
+stream cannot play, the PCM player uses
+[waveform similarity overlap-add](../src/features/records/timeStretch.ts) to
+change duration at the original sample rate. It carries overlap between reads
+and tracks playback on the original transcript timeline. Only an explicit
 [download](../src/features/records/RecordingDownload.tsx) assembles the entire
 WAV into a blob.
 

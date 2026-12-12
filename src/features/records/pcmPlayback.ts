@@ -1,3 +1,4 @@
+import { createTimeStretch } from "./timeStretch";
 import { audioBuffer, recordingSize, type ReadChunk } from "./audioBytes";
 
 const HEADER = 44;
@@ -38,8 +39,16 @@ export async function playPcm(
   let anchor = 0;
   let until = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  function currentPosition() {
+    const elapsed = Math.min(context.currentTime, until) - anchor;
+    return position + elapsed * speed * 1000;
+  }
   function stop() {
+    // Capture the clock synchronously on pause or rate change, between
+    // progress ticks. A new seek can then override this position.
+    if (signal.aborted && timer) update(currentPosition(), false);
     clearInterval(timer);
+    timer = undefined;
     for (const { source } of queue.splice(0)) source.stop();
   }
   signal.addEventListener("abort", stop, { once: true });
@@ -51,6 +60,9 @@ export async function playPcm(
     if (signal.aborted) return;
     const { rate, frames } = pcmFormat(header);
     let frame = Math.min(frames, Math.floor((startMs * rate) / 1000));
+    const firstFrame = frame;
+    const stretch = createTimeStretch(rate, speed);
+    let rendered = 0;
     while (frame < frames) {
       // Schedule the next two seconds on the audio clock before the current
       // buffer finishes. Reading ahead stops at two live buffers.
@@ -64,14 +76,19 @@ export async function playPcm(
       if (signal.aborted) return;
       if (bytes.byteLength !== count * 2) throw Error("录音读取不完整。");
       const samples = new DataView(bytes);
-      const buffer = context.createBuffer(1, count, rate);
-      const channel = buffer.getChannelData(0);
+      // Decode directly into the playback buffer at normal speed.
+      const direct = speed === 1 ? context.createBuffer(1, count, rate) : null;
+      const input = direct?.getChannelData(0) ?? new Float32Array(count);
       for (let i = 0; i < count; i++)
-        channel[i] = samples.getInt16(i * 2, true) / 32768;
+        input[i] = samples.getInt16(i * 2, true) / 32768;
+      frame += count;
+      const output = stretch(input, frame === frames);
+      if (!output.length) continue;
+      const buffer = direct ?? context.createBuffer(1, output.length, rate);
+      if (!direct) buffer.getChannelData(0).set(output);
 
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = speed;
       source.connect(context.destination);
       const ended = new Promise<void>((resolve) => {
         source.onended = () => resolve();
@@ -79,20 +96,18 @@ export async function playPcm(
       const start = Math.max(context.currentTime, until);
       if (start > until || !timer) {
         anchor = start;
-        position = (frame * 1000) / rate;
+        position = ((firstFrame + rendered * speed) * 1000) / rate;
       }
-      until = start + count / rate / speed;
+      until = start + output.length / rate;
+      rendered += output.length;
       source.start(start);
       queue.push({ source, ended });
       if (!timer) {
         update(position, false);
         timer = setInterval(() => {
-          const now = context.currentTime;
-          const elapsed = Math.min(now, until) - anchor;
-          update(position + elapsed * speed * 1000, now >= until);
+          update(currentPosition(), context.currentTime >= until);
         }, 200);
       }
-      frame += count;
     }
     if (queue.length) await queue[queue.length - 1].ended;
     if (!signal.aborted) update((frames * 1000) / rate, false);
