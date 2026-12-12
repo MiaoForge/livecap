@@ -108,3 +108,19 @@ describe("session transcript presentation", () => {
     ]);
   });
 });
+
+it("links provisional translations and omits jumps to evicted originals", () => {
+  const captions = state();
+  captions.confirmed = [
+    target("past", "旧译文", "gone"),
+    { ...source("one", "Hello"), providerItemId: "item", startMs: 20 },
+  ];
+  captions.drafts = [{ ...target("draft", "你好"), providerItemId: "item" }];
+  const { translations } = selectSessionTranscript(captions, "zh");
+  expect(translations[0].sourceId).toBeUndefined();
+  expect(translations[1]).toMatchObject({
+    sourceId: "one",
+    draft: true,
+    segment: { startMs: 20 },
+  });
+});

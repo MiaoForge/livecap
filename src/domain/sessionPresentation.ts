@@ -10,70 +10,64 @@ export function selectSessionTranscript(
   captions: CaptionState,
   targetLanguage: string,
 ) {
-  const entries = [
+  const entries: SessionLine[] = [
     ...captions.confirmed.map((segment) => ({ segment, draft: false })),
     ...captions.drafts.map((segment) => ({ segment, draft: true })),
   ];
   const originals: SessionLine[] = entries.filter(
     ({ segment }) => segment.lane === "original",
   );
-  const sourceById = new Map(
-    originals.map((line, index) => [line.segment.id, index]),
-  );
-  const linked = new Map(
-    entries
-      .filter(({ segment }) => segment.lane === "translation")
-      .map((line) => {
-        const key = line.segment.externalTranslation;
-        const sourceId =
-          key?.sessionId === captions.sessionId
-            ? key.sourceSegmentId
-            : !key
-              ? originals.find(
-                  ({ segment }) =>
-                    segment.providerItemId &&
-                    segment.providerItemId === line.segment.providerItemId,
-                )?.segment.id
-              : undefined;
-        const original = originals.find(
-          (entry) => entry.segment.id === sourceId,
-        )?.segment;
-        return [
-          line.segment.id,
-          {
-            ...line,
-            sourceId,
-            segment: {
-              ...line.segment,
-              speaker: line.segment.speaker ?? original?.speaker,
-              startMs: line.segment.startMs ?? original?.startMs,
-            },
-          },
-        ];
-      }),
-  );
-  const linkedSources = new Set(
-    [...linked.values()].map((line) => line.sourceId),
-  );
-  const translations: SessionLine[] = entries.flatMap<SessionLine>((line) => {
-    const translation = linked.get(line.segment.id);
-    if (translation) return [translation];
-    // Providers can send only original text for speech already in the target language.
-    return line.segment.lane === "original" &&
-      line.segment.language === targetLanguage &&
-      !linkedSources.has(line.segment.id)
-      ? [{ ...line, sourceId: line.segment.id }]
-      : [];
-  });
-  // Preserve independent provider lane order when item-level alignment is unavailable.
-  if (
-    translations.every(
-      (line) => line.sourceId != null && sourceById.has(line.sourceId),
-    )
-  ) {
-    translations.sort(
-      (a, b) => sourceById.get(a.sourceId!)! - sourceById.get(b.sourceId!)!,
-    );
+  const sourceById = new Map<string, CaptionSegment>();
+  const sourceByItem = new Map<string, CaptionSegment>();
+  for (const { segment } of originals) {
+    sourceById.set(segment.id, segment);
+    if (segment.providerItemId && !sourceByItem.has(segment.providerItemId))
+      sourceByItem.set(segment.providerItemId, segment);
+  }
+
+  const linked = new Map<string, SessionLine[]>();
+  let aligned = true;
+  for (const line of entries) {
+    const { segment } = line;
+    if (segment.lane !== "translation") continue;
+    const key = segment.externalTranslation;
+    const original = key
+      ? key.sessionId === captions.sessionId
+        ? sourceById.get(key.sourceSegmentId)
+        : undefined
+      : segment.providerItemId
+        ? sourceByItem.get(segment.providerItemId)
+        : undefined;
+    if (!original) {
+      aligned = false;
+      continue;
+    }
+    line.sourceId = original.id;
+    line.segment = {
+      ...segment,
+      speaker: segment.speaker ?? original.speaker,
+      startMs: segment.startMs ?? original.startMs,
+    };
+    const group = linked.get(original.id);
+    if (group) group.push(line);
+    else linked.set(original.id, [line]);
+  }
+
+  // Keep independent provider lanes in arrival order. Aligned translations
+  // follow speech order even when network responses arrive out of order.
+  const translations: SessionLine[] = [];
+  for (const line of entries) {
+    const { segment } = line;
+    if (segment.lane === "translation") {
+      if (!aligned) translations.push(line);
+      continue;
+    }
+    const group = linked.get(segment.id);
+    if (group) {
+      if (aligned) translations.push(...group);
+    } else if (segment.language === targetLanguage) {
+      translations.push({ ...line, sourceId: segment.id });
+    }
   }
   return { originals, translations };
 }

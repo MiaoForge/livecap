@@ -4,21 +4,47 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { GripHorizontal, Pause, Play, Square, X } from "lucide-react";
 import { api, defaults } from "../../api/client";
 import type { Settings } from "../../api/client";
-import { createCaptionState } from "../../domain/captions";
 import type { CaptionState } from "../../domain/captions";
-import { selectLiveCaptions } from "../../domain/captionPresentation";
+import { selectOverlayText } from "../../domain/captionPresentation";
 import { formatError, isActiveSessionStatus } from "../../lib/format";
 import { useNotify } from "../../components/Notifications";
 import { languageName } from "../settings/ProductSettings";
 
 export type SessionStatus = { state: string; message?: string };
 
-export type CaptionSnapshot = {
-  captions: CaptionState;
-  status: SessionStatus;
-  settings: Settings;
-  mode: "subtitle" | "meeting";
-};
+export type CaptionSnapshot = ReturnType<typeof captionSnapshot>;
+
+export function captionSnapshot(
+  captions: CaptionState,
+  status: SessionStatus,
+  settings: Settings,
+  mode: "subtitle" | "meeting",
+) {
+  const {
+    fontSize,
+    alwaysOnTop,
+    targetLanguage,
+    captionMode,
+    translationFirst,
+    captionTheme,
+    captionOpacity,
+  } = settings;
+  return {
+    sessionId: captions.sessionId,
+    text: selectOverlayText(captions, targetLanguage, captionMode),
+    status,
+    settings: {
+      fontSize,
+      alwaysOnTop,
+      targetLanguage,
+      captionMode,
+      translationFirst,
+      captionTheme,
+      captionOpacity,
+    },
+    mode,
+  };
+}
 
 let captionWindowUsesCompositor: Promise<boolean> | undefined;
 
@@ -40,15 +66,14 @@ const WINDOW_STATUS_LABELS: Record<string, string> = {
 function Captions({ snapshot }: { snapshot: CaptionSnapshot }) {
   const container = useRef<HTMLDivElement>(null);
   const s = snapshot.settings;
+  const { original, translation, pending } = snapshot.text;
   useEffect(() => {
     container.current
       ?.querySelectorAll(".native-translation,.native-original")
       .forEach((el) => {
         el.scrollTop = el.scrollHeight;
       });
-  }, [snapshot.captions]);
-  const live = selectLiveCaptions(snapshot.captions, s.targetLanguage);
-  const original = live.matchedSource ?? live.latestSource;
+  }, [original, translation, pending, s.fontSize, s.captionMode]);
   return (
     <div
       ref={container}
@@ -64,7 +89,7 @@ function Captions({ snapshot }: { snapshot: CaptionSnapshot }) {
           aria-label="字幕译文"
           tabIndex={0}
         >
-          {live.target?.segment.text || "等待发言…"}
+          {translation || "等待发言…"}
         </div>
       )}
       {s.captionMode !== "translation" && (
@@ -74,13 +99,12 @@ function Captions({ snapshot }: { snapshot: CaptionSnapshot }) {
           aria-label="字幕原文"
           tabIndex={0}
         >
-          {original?.segment.text ||
-            `自动识别 → ${languageName(s.targetLanguage)}`}
+          {original || `自动识别 → ${languageName(s.targetLanguage)}`}
         </div>
       )}
-      {s.captionMode !== "translation" && live.sourceInProgress && (
+      {s.captionMode !== "translation" && pending && (
         <small role="region" aria-label="待译原文" tabIndex={0}>
-          {live.sourceInProgress.segment.text}
+          {pending}
         </small>
       )}
     </div>
@@ -94,7 +118,8 @@ export function CaptionWindow() {
     return () => document.body.classList.remove("caption-surface");
   }, []);
   const [snapshot, setSnapshot] = useState<CaptionSnapshot>({
-    captions: createCaptionState(),
+    sessionId: "",
+    text: { original: undefined, translation: undefined, pending: undefined },
     status: { state: "idle" },
     settings: defaults,
     mode: "subtitle",

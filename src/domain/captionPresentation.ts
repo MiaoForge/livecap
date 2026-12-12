@@ -60,5 +60,27 @@ export function selectLiveCaptions(
   }
 
   // Soniox's separate lanes carry no item-level alignment.
-  return { target: targets[targets.length - 1], latestSource };
+  const target = targets
+    .reverse()
+    .find(
+      ({ segment }) => !segment.externalTranslation && !segment.providerItemId,
+    );
+  return { target, latestSource };
+}
+
+export function selectOverlayText(
+  captions: CaptionState,
+  targetLanguage: string,
+  mode: "both" | "translation" | "original" = "both",
+) {
+  const live = selectLiveCaptions(captions, targetLanguage);
+  const original =
+    mode === "original"
+      ? live.latestSource
+      : (live.matchedSource ?? live.latestSource);
+  return {
+    original: mode === "translation" ? undefined : original?.segment.text,
+    translation: mode === "original" ? undefined : live.target?.segment.text,
+    pending: mode === "both" ? live.sourceInProgress?.segment.text : undefined,
+  };
 }

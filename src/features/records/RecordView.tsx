@@ -15,11 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "../../api/client";
 import type { RecordDetail } from "../../api/client";
-import {
-  applyCaptionFrame,
-  createCaptionState,
-  exportCaptions,
-} from "../../domain/captions";
+import { replayCaptionFrames, exportCaptions } from "../../domain/captions";
 import type { CaptionSegment } from "../../domain/captions";
 import { timedSentences } from "../../domain/recordSentences";
 import { date, downloadBlob, time } from "../../lib/format";
@@ -30,14 +26,6 @@ import { ErrorNotice } from "../../components/Notifications";
 import { languageName } from "../settings/ProductSettings";
 
 export type SummaryStatus = { running: boolean; error?: string | null };
-
-function replay(record: RecordDetail) {
-  let c = createCaptionState(Number.MAX_SAFE_INTEGER);
-  if (record.transcriptEvents[0])
-    c.sessionId = record.transcriptEvents[0].session_id;
-  for (const event of record.transcriptEvents) c = applyCaptionFrame(c, event);
-  return c;
-}
 
 export function RecordView({
   record: r,
@@ -126,15 +114,20 @@ export function RecordView({
   const [citationJump, setCitationJump] = useState(0);
   const lastCitationJump = useRef(0);
   const transcriptPane = useRef<HTMLDivElement>(null);
+  const replayed = useMemo(
+    () => replayCaptionFrames(r.transcriptEvents),
+    [r.transcriptEvents],
+  );
   const c = useMemo(() => {
-    const state = replay(r);
-    state.confirmed = state.confirmed.map((segment) =>
-      r.segmentEdits?.[segment.id]
-        ? { ...segment, ...r.segmentEdits[segment.id] }
-        : segment,
-    );
-    return state;
-  }, [r]);
+    const edits = r.segmentEdits;
+    if (!edits) return replayed;
+    return {
+      ...replayed,
+      confirmed: replayed.confirmed.map((segment) =>
+        edits[segment.id] ? { ...segment, ...edits[segment.id] } : segment,
+      ),
+    };
+  }, [replayed, r.segmentEdits]);
   const originals = useMemo(
     () => c.confirmed.filter((s) => s.lane === "original"),
     [c],

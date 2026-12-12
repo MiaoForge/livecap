@@ -88,7 +88,48 @@ export function applyCaptionTokens(
   state: CaptionState,
   tokens: readonly TranscriptToken[],
 ): CaptionState {
-  const confirmed = state.confirmed.slice();
+  return reduceTokens(state, tokens);
+}
+
+// Replay owns its history. Defer translation insertion until the end so
+// late results never shift source indexes or change segment IDs used by edits.
+interface ReplayIndex {
+  sources: Map<string, number>;
+  translations: Map<string, CaptionSegment>;
+}
+
+export function replayCaptionFrames(frames: readonly TranscriptFrame[]) {
+  let state = createCaptionState(Number.MAX_SAFE_INTEGER);
+  if (!frames.length) return state;
+  state.sessionId = frames[0].session_id;
+  const index: ReplayIndex = { sources: new Map(), translations: new Map() };
+  for (const frame of frames) {
+    if (frame.session_id !== state.sessionId) continue;
+    state = reduceTokens(state, frame.tokens, index);
+    if (frame.finished) {
+      state = { ...clearCaptionDrafts(state), finished: true };
+      break;
+    }
+  }
+  if (index.translations.size) {
+    state.confirmed = state.confirmed.flatMap((source) => {
+      const target = index.translations.get(source.id);
+      return target ? [source, target] : [source];
+    });
+  }
+  return state;
+}
+
+function reduceTokens(
+  state: CaptionState,
+  tokens: readonly TranscriptToken[],
+  replay?: ReplayIndex,
+): CaptionState {
+  let confirmed = state.confirmed;
+  function writableHistory() {
+    if (!replay && confirmed === state.confirmed) confirmed = confirmed.slice();
+    return confirmed;
+  }
   // Soniox replaces its whole draft snapshot. Keyed OpenAI updates replace one item.
   const drafts = state.drafts.filter(
     ({ providerItemId }) => providerItemId !== undefined,
@@ -111,10 +152,12 @@ export function applyCaptionTokens(
         emptyFinalItems.includes(itemId)
       )
         continue;
-      const sourceIndex = confirmed.findIndex(
-        (segment) =>
-          segment.lane === "original" && segment.providerItemId === itemId,
-      );
+      const sourceIndex = replay
+        ? (replay.sources.get(itemId) ?? -1)
+        : confirmed.findIndex(
+            (segment) =>
+              segment.lane === "original" && segment.providerItemId === itemId,
+          );
       const source = confirmed[sourceIndex];
       const draftIndex = drafts.findIndex(
         (draft) => draft.providerItemId === itemId && draft.lane === lane,
@@ -126,18 +169,22 @@ export function applyCaptionTokens(
           source &&
           (source.revision !== source.providerRevision ||
             source.translationSettled ||
-            confirmed.some(
-              ({ externalTranslation }) =>
-                externalTranslation?.sourceSegmentId === source.id,
-            ))
+            (!replay &&
+              confirmed.some(
+                ({ externalTranslation }) =>
+                  externalTranslation?.sourceSegmentId === source.id,
+              )))
         )
           continue;
         if (token.is_final) {
           if (!source || revision !== source.providerRevision) continue;
           if (draftIndex >= 0) drafts.splice(draftIndex, 1);
-          confirmed[sourceIndex] = { ...source, translationSettled: true };
+          writableHistory()[sourceIndex] = {
+            ...source,
+            translationSettled: true,
+          };
           if (token.text.trim()) {
-            confirmed.splice(sourceIndex + 1, 0, {
+            const target: CaptionSegment = {
               id: `segment-${nextId++}`,
               revision: 1,
               lane,
@@ -149,7 +196,9 @@ export function applyCaptionTokens(
                 sourceSegmentId: source.id,
                 revision,
               },
-            });
+            };
+            if (replay) replay.translations.set(source.id, target);
+            else confirmed.splice(sourceIndex + 1, 0, target);
           }
           continue;
         }
@@ -171,7 +220,8 @@ export function applyCaptionTokens(
         if (token.is_final) {
           if (draftIndex >= 0) drafts.splice(draftIndex, 1);
           if (token.text.trim()) {
-            confirmed.push({
+            replay?.sources.set(itemId, confirmed.length);
+            writableHistory().push({
               id: `segment-${nextId++}`,
               revision,
               lane,
@@ -223,11 +273,11 @@ export function applyCaptionTokens(
     }
     if (!token.text) continue;
 
-    const segments = token.is_final ? confirmed : drafts;
+    const segments = token.is_final ? writableHistory() : drafts;
     const openSegments = token.is_final ? open : openDrafts;
-    const index = segments.findIndex(
-      (segment) => segment.id === openSegments[lane],
-    );
+    const openId = openSegments[lane];
+    let index = openId ? segments.length - 1 : -1;
+    while (index >= 0 && segments[index].id !== openId) index--;
     const previous = segments[index];
     const gap =
       token.start_ms !== undefined && previous?.endMs !== undefined
@@ -272,7 +322,7 @@ export function applyCaptionTokens(
   );
   return {
     ...state,
-    confirmed: confirmed.slice(dropped),
+    confirmed: dropped ? confirmed.slice(dropped) : confirmed,
     drafts: drafts.filter(({ text }) => text.trim()).slice(-HISTORY_LIMIT),
     open,
     nextId,

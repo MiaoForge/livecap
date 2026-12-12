@@ -35,6 +35,7 @@ import { useNotify } from "../../components/Notifications";
 import { WorkspaceNavigation } from "../../components/WorkspaceNavigation";
 import {
   getCaptionWindowPlacement,
+  captionSnapshot,
   type CaptionSnapshot,
   type SessionStatus,
 } from "../captions/CaptionWindow";
@@ -92,7 +93,9 @@ export function Workspace() {
     [query, setQuery] = useState("");
   const snapshotRef = useRef<CaptionSnapshot | null>(null);
   useEffect(() => {
-    snapshotRef.current = { captions, status, settings, mode };
+    const snapshot = captionSnapshot(captions, status, settings, mode);
+    snapshotRef.current = snapshot;
+    if (desktop) void emit("livecap-caption-state", snapshot).catch(fail);
   }, [captions, status, settings, mode]);
   const active = isActiveSessionStatus(status.state);
   const [liveSummary, setLiveSummary] = useState<LiveSummary | null>(null);
@@ -179,11 +182,11 @@ export function Workspace() {
         setCaptions((c) => applyCaptionFrame(c, e.payload)),
       ),
       listen<Usage>("session-usage", (e) => {
-        if (e.payload.session_id === snapshotRef.current?.captions.sessionId)
+        if (e.payload.session_id === snapshotRef.current?.sessionId)
           setUsage(e.payload);
       }),
       listen<LiveSummary>("session-summary", (e) => {
-        if (e.payload.sessionId === snapshotRef.current?.captions.sessionId)
+        if (e.payload.sessionId === snapshotRef.current?.sessionId)
           setLiveSummary(e.payload);
       }),
       listen<{ candidates: LearnedTerm[] }>("session-terms", (e) =>
@@ -264,15 +267,6 @@ export function Workspace() {
       subscriptions.forEach((p) => void p.then((f) => f()).catch(() => {}));
     };
   }, []);
-  useEffect(() => {
-    if (desktop)
-      void emit("livecap-caption-state", {
-        captions,
-        status,
-        settings,
-        mode,
-      }).catch(fail);
-  }, [captions, status, settings, mode]);
   useEffect(() => {
     if (desktop)
       void getCaptionWindowPlacement()

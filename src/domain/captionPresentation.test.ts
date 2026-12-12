@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectLiveCaptions } from "./captionPresentation";
+import { selectLiveCaptions, selectOverlayText } from "./captionPresentation";
 import {
   applyCaptionTokens,
   createCaptionState,
@@ -166,4 +166,32 @@ describe("live caption selection", () => {
     ]);
     expect(selectLiveCaptions(state, "fr").target).toBeUndefined();
   });
+});
+
+it("shows only current speech in original mode while translation lags", () => {
+  const state = applyCaptionTokens(createCaptionState(), [
+    source("old", "First", 1, true),
+    target("old", "第一", 1, true),
+    source("new", "Next", 1),
+  ]);
+  expect(selectOverlayText(state, "zh", "original")).toEqual({
+    original: "Next",
+  });
+  expect(selectOverlayText(state, "zh", "translation")).toEqual({
+    translation: "第一",
+  });
+  expect(selectOverlayText(state, "zh", "both")).toEqual({
+    original: "First",
+    translation: "第一",
+    pending: "Next",
+  });
+});
+
+it("does not pair a retained translation with unrelated newer speech", () => {
+  const state = applyCaptionTokens(createCaptionState(2), [
+    source("old", "First", 1, true),
+    target("old", "第一", 1, true),
+    source("new", "Next", 1, true),
+  ]);
+  expect(selectOverlayText(state, "zh")).toEqual({ original: "Next" });
 });

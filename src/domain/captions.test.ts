@@ -7,6 +7,7 @@ import {
   createCaptionState,
   exportCaptions,
   HISTORY_LIMIT,
+  replayCaptionFrames,
   speakerLabel,
   type TranscriptFrame,
   type TranscriptToken,
@@ -532,4 +533,47 @@ it("replays a sentence continued across audio batches with its matching final tr
   expect(state.confirmed[1].externalTranslation?.sourceSegmentId).toBe(
     state.confirmed[0].id,
   );
+});
+
+it("replays late translations with live segment IDs and session boundaries", () => {
+  const item = (id: string, text: string, translated = false) =>
+    token(text, {
+      source_segment_id: id,
+      revision: 1,
+      translation_status: translated ? "translation" : "original",
+    });
+  const frame = (...tokens: TranscriptToken[]) => ({
+    session_id: "meeting",
+    tokens,
+    finished: false,
+  });
+  const frames = [
+    frame(item("a", "First"), item("b", "Second")),
+    { ...frame(item("other", "Ignore")), session_id: "other", finished: true },
+    frame(item("b", "第二", true)),
+    frame(item("a", "第一", true), item("a", "Duplicate", true)),
+    frame(token("Third"), token(" draft", { is_final: false })),
+    { ...frame(token(" sentence.")), finished: true },
+    frame(token("After finish")),
+  ];
+  const initial = createCaptionState(Number.MAX_SAFE_INTEGER);
+  initial.sessionId = "meeting";
+  const replayed = replayCaptionFrames(frames);
+  expect(replayed).toEqual(frames.reduce(applyCaptionFrame, initial));
+  expect(replayed.confirmed.map((s) => s.text)).toEqual([
+    "First",
+    "第一",
+    "Second",
+    "第二",
+    "Third sentence.",
+  ]);
+});
+
+it("keeps earlier frame snapshots intact after draft and final updates", () => {
+  const first = applyCaptionTokens(createCaptionState(), [token("Hello")]);
+  const draft = applyCaptionTokens(first, [token("!", { is_final: false })]);
+  const last = applyCaptionTokens(draft, [token(" world")]);
+  expect(first.confirmed[0].text).toBe("Hello");
+  expect(draft.confirmed[0].text).toBe("Hello");
+  expect(last.confirmed[0].text).toBe("Hello world");
 });
