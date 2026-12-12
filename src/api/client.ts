@@ -61,7 +61,7 @@ export type RecordDetail = RecordSummary & {
   diagram?: RecordDiagram | null;
   transcriptEvents: TranscriptFrame[];
   legacyContent: string | null;
-  transcriptText?: string;
+  transcriptText?: string | null;
   segmentEdits?: Record<string, { text: string; speaker?: string }>;
 };
 export type LiveSummary = {

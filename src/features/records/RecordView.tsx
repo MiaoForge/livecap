@@ -16,12 +16,16 @@ import {
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "../../api/client";
 import type { RecordDetail } from "../../api/client";
-import { replayCaptionFrames, exportCaptions } from "../../domain/captions";
+import { replayCaptionFrames } from "../../domain/captions";
 import {
   searchRecord,
   searchRecordText,
   type RecordLanguage,
 } from "../../domain/recordSearch";
+import {
+  correctedSource,
+  recordTranscript,
+} from "../../domain/recordTranscript";
 import { RecordParagraph } from "./RecordParagraph";
 import { RecordingDownload } from "./RecordingDownload";
 import { setMediaSpeed } from "./mediaSpeed";
@@ -65,6 +69,8 @@ export function RecordView({
     [search, setSearch] = useState(""),
     [notes, setNotes] = useState(r.notes || ""),
     [editing, setEditing] = useState(false),
+    [savingNotes, setSavingNotes] = useState(false),
+    [savingText, setSavingText] = useState(false),
     [title, setTitle] = useState(r.title),
     [fallback, setFallback] = useState(false),
     [buffering, setBuffering] = useState(false),
@@ -128,23 +134,15 @@ export function RecordView({
     () => replayCaptionFrames(r.transcriptEvents),
     [r.transcriptEvents],
   );
-  const c = useMemo(() => {
-    const edits = r.segmentEdits;
-    if (!edits) return replayed;
-    return {
-      ...replayed,
-      confirmed: replayed.confirmed.map((segment) =>
-        edits[segment.id] ? { ...segment, ...edits[segment.id] } : segment,
+  const { originals, translations, plainText, transcript } = useMemo(
+    () =>
+      recordTranscript(
+        replayed,
+        r.segmentEdits,
+        r.transcriptText,
+        r.legacyContent,
       ),
-    };
-  }, [replayed, r.segmentEdits]);
-  const originals = useMemo(
-    () => c.confirmed.filter((s) => s.lane === "original"),
-    [c],
-  );
-  const translations = useMemo(
-    () => c.confirmed.filter((s) => s.lane === "translation"),
-    [c],
+    [replayed, r.segmentEdits, r.transcriptText, r.legacyContent],
   );
   const { rows, independent } = useMemo(
     () => searchRecord(originals, translations, language, search),
@@ -226,16 +224,25 @@ export function RecordView({
     [fail, switchToSamples],
   );
 
-  const save = async (patch: Record<string, unknown>) => {
-    try {
-      onChange(await api<RecordDetail>("update_record", { id: r.id, patch }));
-      setEditing(false);
-      return true;
-    } catch (e) {
-      fail(e);
-      return false;
-    }
-  };
+  // Blur can save a title immediately before a notes or transcript save.
+  // Each response contains the whole record, so apply writes in edit order.
+  const pendingSave = useRef(Promise.resolve(true));
+  function save(
+    patch: Partial<
+      Pick<RecordDetail, "title" | "notes" | "transcriptText" | "segmentEdits">
+    >,
+  ) {
+    pendingSave.current = pendingSave.current.then(async () => {
+      try {
+        onChange(await api<RecordDetail>("update_record", { id: r.id, patch }));
+        return true;
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+    });
+    return pendingSave.current;
+  }
   const seek = useCallback(
     (ms: number, play = false) => {
       if (!r.audioAvailable) return;
@@ -264,14 +271,6 @@ export function RecordView({
     setCitationJump((value) => value + 1);
     seek(ms, true);
   }
-  const transcript = useMemo(
-    () => r.transcriptText || r.legacyContent || exportCaptions(c),
-    [r.transcriptText, r.legacyContent, c],
-  );
-  const plainText = Boolean(
-    r.legacyContent ||
-    (r.transcriptText && !Object.keys(r.segmentEdits || {}).length),
-  );
   const visibleText = useMemo(
     () => (plainText ? searchRecordText(transcript, search) : ""),
     [plainText, transcript, search],
@@ -483,11 +482,12 @@ export function RecordView({
             <button
               className="ghost record-edit"
               onClick={() => {
-                setNotes(r.notes || "");
+                setTab("minutes");
+                if (!editing) setNotes(r.notes);
                 setEditing(true);
               }}
             >
-              <Pencil /> 编辑
+              <Pencil /> {editing ? "继续编辑" : "编辑"}
             </button>
           </div>
           <div className="record-reading-toolbar">
@@ -503,7 +503,11 @@ export function RecordView({
               className="ghost small record-copy"
               onClick={() =>
                 void navigator.clipboard
-                  .writeText(r.notes || transcript)
+                  .writeText(
+                    editing && tab === "minutes"
+                      ? notes
+                      : r.notes || transcript,
+                  )
                   .catch(fail)
               }
             >
@@ -560,19 +564,32 @@ export function RecordView({
                   )}
                 </div>
               )
-            ) : editing ? (
+            ) : editing && tab === "minutes" ? (
               <>
                 <textarea
                   aria-label="纪要内容"
                   rows={20}
                   value={notes}
+                  disabled={savingNotes}
                   onChange={(e) => setNotes(e.target.value)}
                 />
                 <button
                   className="primary"
-                  onClick={() => void save({ notes })}
+                  disabled={savingNotes}
+                  onClick={async () => {
+                    setSavingNotes(true);
+                    if (await save({ notes })) setEditing(false);
+                    setSavingNotes(false);
+                  }}
                 >
-                  保存纪要
+                  {savingNotes ? "保存中…" : "保存纪要"}
+                </button>
+                <button
+                  className="ghost"
+                  disabled={savingNotes}
+                  onClick={() => setEditing(false)}
+                >
+                  取消
                 </button>
               </>
             ) : r.notes || r.timeline?.length ? (
@@ -754,6 +771,7 @@ export function RecordView({
               <div className="native-source-heading">
                 <h3>原文与翻译</h3>
                 <button
+                  disabled={editingTranscript}
                   onClick={() => {
                     setTranscriptDraft(transcript);
                     setEditingTranscript(true);
@@ -794,24 +812,39 @@ export function RecordView({
               <div className="native-transcript-scroll" ref={transcriptPane}>
                 {editingTranscript ? (
                   <>
+                    {!plainText && (
+                      <p>
+                        全文校对保存后将以纯文本显示。若要保留逐句跟读，请取消并使用段落旁的校对按钮。
+                      </p>
+                    )}
                     <textarea
                       aria-label="校对文本"
+                      disabled={savingText}
                       rows={18}
                       value={transcriptDraft}
                       onChange={(e) => setTranscriptDraft(e.target.value)}
                     />
                     <button
-                      onClick={() => {
-                        void save({ transcriptText: transcriptDraft }).then(
-                          (saved) => {
-                            if (saved) setEditingTranscript(false);
-                          },
-                        );
+                      disabled={
+                        savingText ||
+                        !transcriptDraft.trim() ||
+                        transcriptDraft === transcript
+                      }
+                      onClick={async () => {
+                        setSavingText(true);
+                        if (await save({ transcriptText: transcriptDraft })) {
+                          setEditingTranscript(false);
+                          setSearch("");
+                        }
+                        setSavingText(false);
                       }}
                     >
-                      保存校对
+                      {savingText ? "保存中…" : "保存校对"}
                     </button>
-                    <button onClick={() => setEditingTranscript(false)}>
+                    <button
+                      disabled={savingText}
+                      onClick={() => setEditingTranscript(false)}
+                    >
                       取消
                     </button>
                   </>
@@ -916,11 +949,17 @@ export function RecordView({
         </button>
       </div>
       {segmentEdit && (
-        <Dialog title="校对段落" close={() => setSegmentEdit(null)}>
+        <Dialog
+          title="校对段落"
+          close={() => {
+            if (!savingText) setSegmentEdit(null);
+          }}
+        >
           <label className="edit-label">
             说话人
             <input
               aria-label="说话人"
+              disabled={savingText}
               value={segmentEdit.speaker}
               onChange={(e) =>
                 setSegmentEdit({ ...segmentEdit, speaker: e.target.value })
@@ -929,6 +968,7 @@ export function RecordView({
           </label>
           <textarea
             aria-label="段落内容"
+            disabled={savingText}
             rows={8}
             value={segmentEdit.text}
             onChange={(e) =>
@@ -936,10 +976,14 @@ export function RecordView({
             }
           />
           <div className="dialog-actions">
-            <button onClick={() => setSegmentEdit(null)}>取消</button>
+            <button disabled={savingText} onClick={() => setSegmentEdit(null)}>
+              取消
+            </button>
             <button
               className="primary"
-              onClick={() => {
+              disabled={savingText}
+              onClick={async () => {
+                setSavingText(true);
                 const edits = {
                   ...r.segmentEdits,
                   [segmentEdit.id]: {
@@ -947,20 +991,13 @@ export function RecordView({
                     speaker: segmentEdit.speaker,
                   },
                 };
-                const source = originals
-                  .map(
-                    (x) =>
-                      `[${time(x.startMs || 0)}] ${edits[x.id]?.speaker || x.speaker || "发言者"}：${edits[x.id]?.text ?? x.text}`,
-                  )
-                  .join("\n");
-                void save({ segmentEdits: edits, transcriptText: source }).then(
-                  (saved) => {
-                    if (saved) setSegmentEdit(null);
-                  },
-                );
+                const source = correctedSource(originals, edits);
+                if (await save({ segmentEdits: edits, transcriptText: source }))
+                  setSegmentEdit(null);
+                setSavingText(false);
               }}
             >
-              保存修改
+              {savingText ? "保存中…" : "保存修改"}
             </button>
           </div>
         </Dialog>
