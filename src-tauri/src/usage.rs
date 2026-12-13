@@ -39,6 +39,7 @@ impl Tokens {
             TextModel::Luna => (0.10, 0.01, 0.50),
             TextModel::Terra => (1.00, 0.05, 5.00),
             TextModel::Sol => (2.00, 0.10, 10.00),
+            TextModel::Astra => (8.00, 0.40, 40.00),
         };
         let long = input > 272_000;
         let prompt =
@@ -297,6 +298,14 @@ mod tests {
             incomplete: false,
             last_update: Instant::now(),
         }
+    }
+
+    #[test]
+    fn astra_prices_cached_and_uncached_tokens_across_the_long_tier() {
+        let short = Tokens::priced(272_000, 100_000, 10_000, TextModel::Astra);
+        let long = Tokens::priced(300_000, 100_000, 10_000, TextModel::Astra);
+        assert!((short.estimate() - 1.816).abs() < 1e-12);
+        assert!((long.estimate() - 3.88).abs() < 1e-12);
     }
 
     #[test]

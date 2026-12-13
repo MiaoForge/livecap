@@ -73,6 +73,7 @@ it.each([false, true])(
     expect(selectors).toHaveLength(3);
     ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.1-terra"].forEach((id, i) => {
       expect(selectors[i]).toContain('value="' + id + '" selected=""');
+      expect(selectors[i]).toContain('value="gpt-6.3-astra"');
       expect(selectors[i].includes('disabled=""')).toBe(active);
     });
   },

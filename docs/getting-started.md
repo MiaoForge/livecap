@@ -7,11 +7,11 @@ macOS Keychain, or a Secret Service keyring on Linux.
 
 ## Choose text models
 
-Open **Settings → AI Models** to select GPT-6 Luna, GPT-6.1 Terra, or GPT-6.2
-Sol independently for OpenAI live translation, meeting notes and questions, and
-knowledge preparation. Existing installations default to Luna. These choices
-leave transcription and Soniox translation unchanged. Model access, latency, and
-pricing can vary. Select models before starting a session.
+Open **Settings → AI Models** to select GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol,
+or GPT-6.3 Astra independently for OpenAI live translation, meeting notes and
+questions, and knowledge preparation. Existing installations default to Luna.
+These choices leave transcription and Soniox translation unchanged. Model
+access, latency, and pricing can vary. Select models before starting a session.
 
 Live translation keeps recent speech and the last confirmed translation in
 memory. When a glossary or learned term recurs, Livecap can send up to two

@@ -25,6 +25,8 @@ pub enum TextModel {
     Terra,
     #[serde(rename = "gpt-6.2-sol")]
     Sol,
+    #[serde(rename = "gpt-6.3-astra")]
+    Astra,
 }
 
 #[derive(Clone, Copy)]
@@ -47,7 +49,7 @@ impl TextModel {
 
     pub fn fast_effort(self) -> &'static str {
         match self {
-            Self::Sol => "low",
+            Self::Sol | Self::Astra => "low",
             Self::Luna | Self::Terra => "none",
         }
     }

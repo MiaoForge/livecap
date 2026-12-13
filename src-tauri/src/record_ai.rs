@@ -513,6 +513,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn astra_questions_use_supported_reasoning_and_compaction() {
+        let model = serde_json::from_str::<openai_responses::TextModel>(
+            r#""gpt-6.3-astra""#,
+        )
+        .unwrap();
+        let input = Input::from_excerpts(
+            &[("The demo is Friday.".into(), None)],
+            false,
+        )
+        .unwrap();
+        let payload = question_payload(
+            model.target(),
+            &input,
+            "When?",
+            History::default(),
+        );
+        assert_eq!(payload["model"], "gpt-6.3-astra");
+        assert_eq!(payload["reasoning"]["effort"], "low");
+        assert_eq!(payload["context_management"][0]["type"], "compaction");
+        assert!(payload.get("max_output_tokens").is_none());
+    }
+
+    #[test]
     fn follow_up_restores_original_sources_after_compaction() {
         let body = json!({"output":[
             {"type":"compaction","encrypted_content":"old"},

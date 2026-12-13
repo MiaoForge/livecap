@@ -448,8 +448,8 @@ export function ProductSettings({
             <>
               <h2>AI 模型</h2>
               <p className="model-hint">
-                使用 OpenAI API Key，按实际用量计费。Luna 费用较低， Terra 和
-                Sol 费用较高，响应可能更慢。
+                使用 OpenAI API Key，按实际用量计费。实时翻译建议使用 Luna。
+                Astra 适合复杂检索，费用较高，响应可能更慢。
               </p>
               {modelFields.map(([field, title, description]) => (
                 <Row key={field} title={title} description={description}>
