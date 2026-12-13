@@ -111,7 +111,18 @@ export type Knowledge = {
   usage: KnowledgeUsage;
 };
 export type KnowledgeLibrary = { id: string; cache: Knowledge };
+export type KnowledgeActivity =
+  | { kind: "plan"; areas: string[] }
+  | { kind: "searching" | "skipped" }
+  | { kind: "writing"; characters: number }
+  | { kind: "searched"; query: string }
+  | { kind: "read"; site: string }
+  | { kind: "sources"; count: number; sites: string[]; calls: number }
+  | { kind: "terms"; count: number; examples: string[] }
+  | { kind: "retry"; attempt: number };
+
 export type KnowledgeProgress = {
+  activity?: KnowledgeActivity | null;
   stage:
     | "planning"
     | "researching"

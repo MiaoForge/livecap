@@ -102,9 +102,13 @@ fn mock_responses(
     let endpoint =
         format!("http://{}/v1/responses", listener.local_addr().unwrap());
     let thread = thread::spawn(move || {
-        responses.into_iter().map(|response| {
+        responses
+            .into_iter()
+            .map(|response| {
                 let (mut socket, _) = listener.accept().unwrap();
-                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
                 let mut reader = BufReader::new(&mut socket);
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
@@ -113,7 +117,9 @@ fn mock_responses(
                 loop {
                     line.clear();
                     assert_ne!(reader.read_line(&mut line).unwrap(), 0);
-                    if line == "\r\n" { break; }
+                    if line == "\r\n" {
+                        break;
+                    }
                     if let Some((name, value)) = line.split_once(':')
                         && name.eq_ignore_ascii_case("content-length")
                     {
@@ -122,10 +128,38 @@ fn mock_responses(
                 }
                 let mut bytes = vec![0; length.unwrap()];
                 reader.read_exact(&mut bytes).unwrap();
-                let body = response.to_string();
-                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
-                serde_json::from_slice(&bytes).unwrap()
-            }).collect()
+                let request: Value = serde_json::from_slice(&bytes).unwrap();
+                let (kind, body) = if request["stream"] == true
+                    && request["tools"][0]["type"] == "web_search"
+                    && response["status"] == "completed"
+                {
+                    let start = json!({
+                        "type":"response.web_search_call.searching"
+                    });
+                    let end = json!({
+                        "type":"response.completed", "response":response
+                    });
+                    (
+                        "text/event-stream",
+                        format!("data: {start}\n\ndata: {end}\n\n"),
+                    )
+                } else {
+                    ("application/json", response.to_string())
+                };
+                write!(
+                    socket,
+                    concat!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\n",
+                        "Content-Length: {}\r\nConnection: close\r\n\r\n{}"
+                    ),
+                    kind,
+                    body.len(),
+                    body
+                )
+                .unwrap();
+                request
+            })
+            .collect()
     });
     (endpoint, thread)
 }
@@ -225,10 +259,33 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     cache.validate_generated().unwrap();
     let events = progress.lock().unwrap();
     assert_eq!(events.first().unwrap().stage, "planning");
+    assert!(events.iter().any(|e| matches!(e.activity,
+        Some(Activity::Plan {ref areas}) if areas.len()==4)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e.activity, Some(Activity::Searching))
+                && e.area.as_deref() == Some("AST"))
+    );
+    assert!(events.iter().any(|e| matches!(
+        e.activity,
+        Some(Activity::Sources {
+            count: 2,
+            calls: 2,
+            ..
+        })
+    )));
+    assert!(
+        events.iter().any(|e| matches!(
+            e.activity,
+            Some(Activity::Terms { count: 1, .. })
+        ))
+    );
     assert_eq!(
         events
             .iter()
-            .filter(|event| event.stage == "researching")
+            .filter(|event| event.stage == "researching"
+                && !matches!(event.activity, Some(Activity::Searching)))
             .count(),
         8
     );
@@ -300,6 +357,7 @@ async fn truncated_research_reuses_complete_lines_without_another_search() {
         &request(),
         true,
         "AST",
+        None,
     )
     .await
     .unwrap();
@@ -327,6 +385,7 @@ async fn truncated_research_reads_candidates_within_remaining_budget() {
         &request(),
         true,
         "AST",
+        None,
     )
     .await
     .unwrap();
@@ -364,6 +423,7 @@ async fn incomplete_research_never_bypasses_filters_or_tool_budget() {
             &request(),
             true,
             "AST",
+            None,
         )
         .await
         .unwrap_err();
@@ -422,6 +482,7 @@ async fn search_without_reading_uses_remaining_calls_to_read_a_source() {
         &request(),
         true,
         "AST",
+        None,
     )
     .await
     .unwrap();

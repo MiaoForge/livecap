@@ -1,3 +1,5 @@
+mod activity;
+use activity::{Activity, Listener, ResponseStream};
 mod preset;
 #[cfg(test)]
 mod tests;
@@ -47,6 +49,7 @@ pub struct KnowledgeProgress {
     pub area: Option<String>,
     pub completed: usize,
     pub total: usize,
+    pub activity: Option<Activity>,
 }
 
 impl KnowledgeProgress {
@@ -61,7 +64,13 @@ impl KnowledgeProgress {
             area: area.map(str::to_owned),
             completed,
             total,
+            activity: None,
         }
+    }
+
+    fn with(mut self, activity: Activity) -> Self {
+        self.activity = Some(activity);
+        self
     }
 }
 
@@ -203,6 +212,7 @@ async fn learn_meeting_terms_at(
         &research_request,
         false,
         MEETING_AREA,
+        None,
     )
     .await?;
     let read_urls: HashSet<_> = web
@@ -269,15 +279,33 @@ async fn call(
     client: &Client,
     target: Target<'_>,
     auth: &HeaderValue,
-    mut payload: Value,
+    payload: Value,
 ) -> Result<Value, String> {
+    call_with_progress(client, target, auth, payload, None).await
+}
+
+async fn call_with_progress(
+    client: &Client,
+    target: Target<'_>,
+    auth: &HeaderValue,
+    mut payload: Value,
+    notify: Listener<'_>,
+) -> Result<Value, String> {
+    if notify.is_some() {
+        payload["stream"] = json!(true);
+    }
     payload["model"] = json!(target.model);
     const MAX_RETRIES: u32 = 2;
     for attempt in 0..=MAX_RETRIES {
-        match call_once(client, target, auth, &payload).await {
+        match call_once(client, target, auth, &payload, notify).await {
             Ok(value) => return Ok(value),
             Err((error, retryable)) if retryable && attempt < MAX_RETRIES => {
                 let _ = error;
+                if let Some(notify) = notify {
+                    notify(Activity::Retry {
+                        attempt: attempt + 1,
+                    });
+                }
                 tokio::time::sleep(Duration::from_secs(u64::from(attempt + 1)))
                     .await;
             }
@@ -292,6 +320,7 @@ async fn call_once(
     target: Target<'_>,
     auth: &HeaderValue,
     payload: &Value,
+    notify: Listener<'_>,
 ) -> Result<Value, (String, bool)> {
     let mut response = client
         .post(target.endpoint)
@@ -326,17 +355,40 @@ async fn call_once(
         ));
     }
 
+    let streaming = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/event-stream"));
+    let mut events = ResponseStream::default();
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| {
-        (response_transport_error(&error, &request_id), true)
-    })? {
-        if chunk.len() > MAX_BODY - body.len() {
-            return Err((failure("OpenAI 响应超过本地读取上限"), false));
+    let value = loop {
+        let chunk = response.chunk().await.map_err(|error| {
+            // Retrying a partially consumed stream may repeat billed tools.
+            (response_transport_error(&error, &request_id), !streaming)
+        })?;
+        let Some(chunk) = chunk else {
+            if streaming {
+                return Err((failure("响应流在完成前中断"), false));
+            }
+            break serde_json::from_slice(&body).map_err(|_| {
+                (failure("无法解析 OpenAI 返回的 JSON"), false)
+            })?;
+        };
+        if streaming {
+            if let Some(result) = events
+                .push(&chunk, notify)
+                .map_err(|message| (failure(message), false))?
+            {
+                break result;
+            }
+        } else {
+            if chunk.len() > MAX_BODY - body.len() {
+                return Err((failure("OpenAI 响应超过本地读取上限"), false));
+            }
+            body.extend_from_slice(&chunk);
         }
-        body.extend_from_slice(&chunk);
-    }
-    let value: Value = serde_json::from_slice(&body)
-        .map_err(|_| (failure("无法解析 OpenAI 返回的 JSON"), false))?;
+    };
     match value["status"].as_str() {
         Some("completed") => Ok(value),
         Some("incomplete") => {
@@ -819,9 +871,12 @@ async fn research_area(
     request: &KnowledgeRequest,
     llvm_only: bool,
     area: &str,
+    notify: Listener<'_>,
 ) -> Result<(Vec<Value>, String, Vec<KnowledgeSource>, usize), String> {
     let mut payload = research_payload(request, llvm_only, area);
-    let response = call(client, target, auth, payload.clone()).await?;
+    let response =
+        call_with_progress(client, target, auth, payload.clone(), notify)
+            .await?;
     if !has_search(&response) {
         return Err(format!("{NO_SEARCH}{FAILURE_NOTE}"));
     }
@@ -860,7 +915,8 @@ async fn research_area(
                 ]),
                 None => Value::String(input),
             };
-        let reading = call(client, target, auth, payload).await?;
+        let reading =
+            call_with_progress(client, target, auth, payload, notify).await?;
         if !has_reading(&reading, llvm_only) {
             return Err(format!("{NO_READING}{FAILURE_NOTE}"));
         }
@@ -930,8 +986,24 @@ async fn generate_cache(
         )
         .await;
     }
-    let plan = call(client, target, auth, plan_payload(request)).await?;
+    let plan = call_with_progress(
+        client,
+        target,
+        auth,
+        plan_payload(request),
+        Some(&|activity| {
+            progress(
+                KnowledgeProgress::new("planning", None, 0, 1).with(activity),
+            )
+        }),
+    )
+    .await?;
     let areas = parse_plan(&plan)?;
+    progress(KnowledgeProgress::new("planning", None, 1, 1).with(
+        Activity::Plan {
+            areas: areas.clone(),
+        },
+    ));
     let mut responses = vec![plan];
     let mut briefs = HashMap::new();
     let mut sources = Vec::new();
@@ -939,22 +1011,32 @@ async fn generate_cache(
     let mut web_search_calls = 0;
 
     for (index, area) in areas.iter().enumerate() {
-        report_progress(
-            progress,
+        let start = KnowledgeProgress::new(
             "researching",
             Some(area),
             index,
             areas.len(),
         );
-        let (response, area_report, area_sources, calls) =
-            research_area(client, target, auth, request, llvm_only, area)
-                .await?;
-        report_progress(
-            progress,
-            "researching",
-            Some(area),
-            index + 1,
-            areas.len(),
+        progress(start.clone());
+        let notify = |activity| progress(start.clone().with(activity));
+        let (response, area_report, area_sources, calls) = research_area(
+            client,
+            target,
+            auth,
+            request,
+            llvm_only,
+            area,
+            Some(&notify),
+        )
+        .await?;
+        progress(
+            KnowledgeProgress::new(
+                "researching",
+                Some(area),
+                index + 1,
+                areas.len(),
+            )
+            .with(Activity::sources(&area_sources, calls)),
         );
         briefs.insert(
             area.clone(),
@@ -976,14 +1058,14 @@ async fn generate_cache(
     for (index, area) in researched.iter().enumerate() {
         let label = area.area.as_str();
         let area_names = std::slice::from_ref(&area.area);
-        report_progress(
-            progress,
+        let start = KnowledgeProgress::new(
             "extracting",
             Some(label),
             index,
             areas.len(),
         );
-        let extracted = call(
+        progress(start.clone());
+        let extracted = call_with_progress(
             client,
             target,
             auth,
@@ -993,8 +1075,10 @@ async fn generate_cache(
                 area_names,
                 std::slice::from_ref(area),
             ),
+            Some(&|activity| progress(start.clone().with(activity))),
         )
         .await?;
+        let before = entries.len();
         match extract_entries(&extracted, &sources, llvm_only, area_names) {
             Ok(terms) => entries
                 .extend(terms.into_iter().filter(|entry| area.supports(entry))),
@@ -1002,12 +1086,14 @@ async fn generate_cache(
             Err(error) => return Err(error),
         }
         responses.push(extracted);
-        report_progress(
-            progress,
-            "extracting",
-            Some(label),
-            index + 1,
-            areas.len(),
+        progress(
+            KnowledgeProgress::new(
+                "extracting",
+                Some(label),
+                index + 1,
+                areas.len(),
+            )
+            .with(Activity::terms(&entries[before..])),
         );
     }
 
@@ -1019,22 +1105,32 @@ async fn generate_cache(
         let total = gaps.len();
         let mut report = String::new();
         for (index, area) in gaps.iter().enumerate() {
-            report_progress(
-                progress,
+            let start = KnowledgeProgress::new(
                 "supplementing",
                 Some(area),
                 index,
                 total,
             );
-            let (response, area_report, area_sources, calls) =
-                research_area(client, target, auth, request, llvm_only, area)
-                    .await?;
-            report_progress(
-                progress,
-                "supplementing",
-                Some(area),
-                index + 1,
-                total,
+            progress(start.clone());
+            let notify = |activity| progress(start.clone().with(activity));
+            let (response, area_report, area_sources, calls) = research_area(
+                client,
+                target,
+                auth,
+                request,
+                llvm_only,
+                area,
+                Some(&notify),
+            )
+            .await?;
+            progress(
+                KnowledgeProgress::new(
+                    "supplementing",
+                    Some(area),
+                    index + 1,
+                    total,
+                )
+                .with(Activity::sources(&area_sources, calls)),
             );
             report.push_str(&format!(
                 "\n\n{}\n\n## Supplemental coverage area: {area}\n{area_report}",
@@ -1051,14 +1147,17 @@ async fn generate_cache(
             web_search_calls += calls;
             responses.extend(response);
         }
-        report_progress(progress, "extracting", None, 0, 1);
-        let completed = call(
+        let start = KnowledgeProgress::new("extracting", None, 0, 1);
+        progress(start.clone());
+        let completed = call_with_progress(
             client,
             target,
             auth,
             extraction_payload(&report, &sources, &gaps, &researched),
+            Some(&|activity| progress(start.clone().with(activity))),
         )
         .await?;
+        let before = entries.len();
         match extract_entries(&completed, &sources, llvm_only, &gaps) {
             Ok(additional) => {
                 entries.extend(additional.into_iter().filter(|entry| {
@@ -1068,6 +1167,10 @@ async fn generate_cache(
             Err(error) if error == NO_ENTRIES => {}
             Err(error) => return Err(error),
         }
+        progress(
+            KnowledgeProgress::new("extracting", None, 1, 1)
+                .with(Activity::terms(&entries[before..])),
+        );
         responses.push(completed);
         if entries.is_empty() {
             let missing = coverage_gaps(&entries, &researched);
@@ -1102,7 +1205,14 @@ async fn generate_llvm_documents(
         .flat_map(|(area, urls)| urls.iter().map(move |url| (*area, *url)))
         .collect();
     let total = documents.len();
-    report_progress(progress, "reading-documents", None, 0, total);
+    let areas = LLVM_CLANG_AREAS
+        .iter()
+        .map(|(area, _)| area.to_string())
+        .collect();
+    progress(
+        KnowledgeProgress::new("reading-documents", None, 0, total)
+            .with(Activity::Plan { areas }),
+    );
     let mut reads = Vec::new();
     for (area, url) in documents {
         let client = client.clone();
@@ -1127,12 +1237,14 @@ async fn generate_llvm_documents(
                     url: url.into(),
                     title,
                 });
-                report_progress(
-                    progress,
-                    "reading-documents",
-                    Some(area),
-                    read_done,
-                    total,
+                progress(
+                    KnowledgeProgress::new(
+                        "reading-documents",
+                        Some(area),
+                        read_done,
+                        total,
+                    )
+                    .with(Activity::sources(&sources[sources.len() - 1..], 0)),
                 );
                 jobs.extend(
                     batches.into_iter().map(|batch| (area, url, batch)),
@@ -1140,12 +1252,14 @@ async fn generate_llvm_documents(
             }
             Err(error) => {
                 last_read_error = Some(error);
-                report_progress(
-                    progress,
-                    "reading-documents",
-                    None,
-                    read_done,
-                    total,
+                progress(
+                    KnowledgeProgress::new(
+                        "reading-documents",
+                        None,
+                        read_done,
+                        total,
+                    )
+                    .with(Activity::Skipped),
                 );
             }
         }
@@ -1185,24 +1299,29 @@ async fn generate_llvm_documents(
                 if !terms.is_empty() {
                     covered.insert(area);
                 }
+                let activity = Activity::terms(&terms);
                 entries.extend(terms);
                 responses.push(response);
-                report_progress(
-                    progress,
-                    "extracting-documents",
-                    Some(area),
-                    completed,
-                    total,
+                progress(
+                    KnowledgeProgress::new(
+                        "extracting-documents",
+                        Some(area),
+                        completed,
+                        total,
+                    )
+                    .with(activity),
                 );
             }
             Err(error) => {
                 last_extract_error = Some(error);
-                report_progress(
-                    progress,
-                    "extracting-documents",
-                    None,
-                    completed,
-                    total,
+                progress(
+                    KnowledgeProgress::new(
+                        "extracting-documents",
+                        None,
+                        completed,
+                        total,
+                    )
+                    .with(Activity::Skipped),
                 );
             }
         }

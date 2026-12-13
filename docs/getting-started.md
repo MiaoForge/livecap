@@ -87,6 +87,18 @@ libraries and toggle each independently; all enabled libraries apply to the next
 session, and preparing a new library can run in the background during an active
 meeting.
 
+Select multiple topics within one domain to build a single library. Add your own
+topics on separate lines or separate them with semicolons. In Research, you can
+choose a different conference for each selected field. Selecting LLVM / Clang
+alone uses the official documentation preset. Combining it with other topics
+uses web research.
+
+During preparation, the activity log shows the latest 80 updates, including
+search queries and source sites when available. Term counts are provisional
+until validation and deduplication finish. You can cancel preparation and
+inspect the latest activity without losing the draft. Requests already sent may
+still incur charges.
+
 The **Usage** page displays estimated costs based on recorded audio duration and
 provider-reported tokens. Refer to provider invoices for actual billing.
 

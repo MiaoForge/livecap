@@ -1,7 +1,7 @@
 import { ErrorNotice } from "../../components/Notifications";
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ChevronRight, Sparkles } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { api, desktop, date, money } from "../../api/client";
 import type {
   Knowledge,
@@ -9,6 +9,8 @@ import type {
   KnowledgeProgress,
   Settings,
 } from "../../api/client";
+import { GenerationProgress, ActivityLog } from "./GenerationProgress";
+import { startTrace, recordProgress, stageNames } from "./generationTrace";
 import { domains } from "./focusTopics";
 import { focusSelection } from "./focusSelection";
 import { selectedResearchArea, venuesFor } from "./researchAreas";
@@ -70,7 +72,10 @@ export function ProductKnowledge({
     [working, setWorking] = useState(false);
   const [showTerms, setShowTerms] = useState(false),
     [termPage, setTermPage] = useState(0);
-  const [progress, setProgress] = useState(initialProgress);
+  const [generationModel, setGenerationModel] = useState(
+    settings.knowledgeModel,
+  );
+  const [trace, setTrace] = useState(() => startTrace(initialProgress, 0));
   const hasCache = Boolean(cache);
   useEffect(() => {
     if (hasCache) setPreparing(false);
@@ -91,39 +96,6 @@ export function ProductKnowledge({
   const invalidFocus = overLimit || (domain === "自定义" && !focus);
   const broadLlvm =
     domain === "编程" && focus.trim().toLowerCase() === "llvm / clang";
-  const activeStep =
-    progress.stage === "planning"
-      ? 0
-      : ["researching", "supplementing", "reading-documents"].includes(
-            progress.stage,
-          )
-        ? 1
-        : 2;
-  const progressTitle = (
-    {
-      planning: "正在规划覆盖范围",
-      researching: "正在检索子主题",
-      supplementing: "正在补充覆盖缺口",
-      extracting: "正在整理词条与来源",
-      saving: "正在写入本地缓存",
-      "reading-documents": "正在读取官方文档",
-      "extracting-documents": "正在逐批提取术语",
-    } as const
-  )[progress.stage];
-  const progressDetail =
-    progress.stage === "reading-documents"
-      ? `${progress.completed} / ${progress.total} 份文档`
-      : progress.stage === "extracting-documents"
-        ? `${progress.completed} / ${progress.total} 批正文`
-        : progress.area
-          ? `${progress.completed} / ${progress.total} 个主题`
-          : progress.stage === "planning"
-            ? broadLlvm
-              ? "12 个主题"
-              : "4–6 个主题"
-            : progress.stage === "saving"
-              ? "本地写入"
-              : "整理与校验";
   const ordered = useMemo(
     () =>
       showTerms
@@ -160,7 +132,8 @@ export function ProductKnowledge({
     let latestProgress = initialProgress;
     let unlisten: (() => void) | undefined;
     setResult(null);
-    setProgress(initialProgress);
+    setGenerationModel(settings.knowledgeModel);
+    setTrace(startTrace(initialProgress, Date.now()));
     setCancelling(false);
     setGenerating(true);
     onGenerating(true);
@@ -169,7 +142,8 @@ export function ProductKnowledge({
         "knowledge-progress",
         ({ payload }) => {
           latestProgress = payload;
-          setProgress(payload);
+          const time = Date.now();
+          setTrace((old) => recordProgress(old, payload, time));
         },
       );
       const next = await api<Knowledge>("generate_knowledge", {
@@ -183,17 +157,7 @@ export function ProductKnowledge({
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       const cancelled = message.startsWith("知识缓存生成已取消");
-      const stage = (
-        {
-          planning: "规划范围",
-          researching: "检索资料",
-          supplementing: "补充检索",
-          extracting: "整理词条",
-          saving: "保存知识库",
-          "reading-documents": "读取官方文档",
-          "extracting-documents": "逐批提取术语",
-        } as const
-      )[latestProgress.stage];
+      const stage = stageNames[latestProgress.stage];
       const area = latestProgress.area ? `（${latestProgress.area}）` : "";
       setResult({
         message:
@@ -251,7 +215,7 @@ export function ProductKnowledge({
           </button>
         )}
       </div>
-      {!!libraries.length && (
+      {!generating && !!libraries.length && (
         <section className="knowledge-libraries" aria-label="已保存的知识领域">
           <header>
             <h2>
@@ -306,83 +270,23 @@ export function ProductKnowledge({
             kind={result?.cancelled ? "info" : "error"}
           />
           {generating ? (
-            <div className="knowledge-progress">
-              <div className="preparation-header">
-                <div className="preparation-orbit">
-                  <Sparkles />
-                </div>
-                <div>
-                  <span className="progress-kicker">领域知识准备</span>
-                  <h2>正在准备{domain}知识</h2>
-                  <p>
-                    {broadLlvm
-                      ? "按官方文档章节分批提取术语。"
-                      : "逐主题检索并阅读资料，再整理词库。"}
-                  </p>
-                </div>
-              </div>
-              <div className="preparation-current" aria-live="polite">
-                <div>
-                  <span>当前阶段</span>
-                  <strong>{progressTitle}</strong>
-                  {progress.area && <p>{progress.area}</p>}
-                </div>
-                <b>{progressDetail}</b>
-              </div>
-              <progress
-                aria-label="知识准备进度"
-                max={Math.max(progress.total, 1)}
-                value={progress.completed}
-              />
-              <div className="preparation-steps">
-                {[
-                  ["规划范围", "确定覆盖结构"],
-                  ["逐主题检索", "搜索并阅读资料"],
-                  ["整理与缓存", "去重、校验并保存"],
-                ].map(([label, description], index) => (
-                  <div
-                    key={label}
-                    className={
-                      index < activeStep
-                        ? "done"
-                        : index === activeStep
-                          ? "active"
-                          : ""
-                    }
-                  >
-                    <span>{index < activeStep ? "✓" : index + 1}</span>
-                    <div>
-                      <strong>{label}</strong>
-                      <small>{description}</small>
-                    </div>
-                    <b>
-                      {index < activeStep
-                        ? "已完成"
-                        : index === activeStep
-                          ? "进行中"
-                          : "等待"}
-                    </b>
-                  </div>
-                ))}
-              </div>
-              <div className="preparation-footer">
-                <span>正在后台整理，可随时取消。</span>
-                <button
-                  disabled={cancelling}
-                  onClick={() => {
-                    setCancelling(true);
-                    void api("cancel_knowledge").catch((error) => {
-                      setCancelling(false);
-                      fail(error);
-                    });
-                  }}
-                >
-                  {cancelling ? "正在取消…" : "取消生成"}
-                </button>
-              </div>
-            </div>
+            <GenerationProgress
+              domain={domain}
+              focus={focus}
+              model={generationModel}
+              trace={trace}
+              cancelling={cancelling}
+              cancel={() => {
+                setCancelling(true);
+                void api("cancel_knowledge").catch((error) => {
+                  setCancelling(false);
+                  fail(error);
+                });
+              }}
+            />
           ) : (
             <>
+              {result && trace.log.length > 0 && <ActivityLog trace={trace} />}
               <div className="intro">
                 <h2>准备你关心的领域</h2>
                 <p className="subtitle">
