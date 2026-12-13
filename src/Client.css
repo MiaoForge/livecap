@@ -6759,6 +6759,7 @@ button.primary:active:not(:disabled) {
   text-align: left;
 }
 
+.knowledge-toolbar button[aria-pressed="true"],
 .term-areas button[aria-pressed="true"] {
   background: #526b3f;
   color: white;

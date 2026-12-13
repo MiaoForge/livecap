@@ -10,7 +10,7 @@ import type {
   Settings,
 } from "../../api/client";
 import { GenerationProgress, ActivityLog } from "./GenerationProgress";
-import { countAreas, filterTerms } from "./termBrowser";
+import { countAreas, filterTerms, hasChineseHeadword } from "./termBrowser";
 import {
   finishTrace,
   startTrace,
@@ -74,6 +74,7 @@ export function ProductKnowledge({
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
     [areaFilter, setAreaFilter] = useState<string | null>(null),
+    [checkNames, setCheckNames] = useState(false),
     [reviewing, setReviewing] = useState(false),
     [generating, setGenerating] = useState(false),
     [cancelling, setCancelling] = useState(false),
@@ -114,6 +115,10 @@ export function ProductKnowledge({
     [cache, showTerms],
   );
   const areas = useMemo(() => countAreas(cache?.entries ?? []), [cache]);
+  const nameCount = useMemo(
+    () => cache?.entries.filter(hasChineseHeadword).length ?? 0,
+    [cache],
+  );
   const saved = trace.saved;
   const showLog =
     saved &&
@@ -122,16 +127,24 @@ export function ProductKnowledge({
     saved.focus === cache.focus &&
     saved.updatedAt === cache.updatedAt;
   const missing = showLog ? trace.areas.filter((name) => !areas.has(name)) : [];
+  const matches = useMemo(() => {
+    const results = filterTerms(ordered, null, query);
+    return checkNames && nameCount
+      ? results.filter(hasChineseHeadword)
+      : results;
+  }, [ordered, query, checkNames, nameCount]);
+  const matchingAreas = useMemo(() => countAreas(matches), [matches]);
   const filtered = useMemo(
-    () => filterTerms(ordered, areaFilter, query),
-    [ordered, areaFilter, query],
+    () => filterTerms(matches, areaFilter, ""),
+    [matches, areaFilter],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / termsPerPage));
   const pageIndex = Math.min(termPage, pageCount - 1);
   const pageStart = pageIndex * termsPerPage;
   const visibleTerms = filtered.slice(pageStart, pageStart + termsPerPage);
   const entry = visibleTerms.find((item) => item.term === selected);
-  function openTermList(area: string | null) {
+  function openTermList(area: string | null, reviewNames = false) {
+    setCheckNames(reviewNames);
     setAreaFilter(area);
     setQuery("");
     setSelected(null);
@@ -521,6 +534,19 @@ export function ProductKnowledge({
                   <span role="status">
                     {cache?.focus || cache?.domain} · {filtered.length} 条术语
                   </span>
+                  {nameCount > 0 && (
+                    <button
+                      className="small"
+                      aria-pressed={checkNames}
+                      onClick={() => {
+                        setCheckNames(!checkNames);
+                        setSelected(null);
+                        setTermPage(0);
+                      }}
+                    >
+                      {checkNames ? "✓ " : ""}主词含中文
+                    </button>
+                  )}
                   <input
                     type="search"
                     aria-label="搜索术语"
@@ -550,7 +576,9 @@ export function ProductKnowledge({
                         }}
                       >
                         {name === null ? "全部" : name || "未分类"} ·{" "}
-                        {name === null ? ordered.length : areas.get(name)}
+                        {name === null
+                          ? matches.length
+                          : (matchingAreas.get(name) ?? 0)}
                       </button>
                     ))}
                   </div>
@@ -643,6 +671,11 @@ export function ProductKnowledge({
                         {entry.coverageArea || "领域词汇"}
                       </span>
                       <h2>{entry.term}</h2>
+                      {hasChineseHeadword(entry) && (
+                        <p className="knowledge-session-notice">
+                          主词含中文。可对照别名、例句和原始资料核对英文说法。
+                        </p>
+                      )}
                       <p>{entry.meaning}</p>
                       {!!entry.aliases?.length && (
                         <>
@@ -723,6 +756,15 @@ export function ProductKnowledge({
                 {cache && (
                   <div className="knowledge-summary">
                     <div className="generation-stats">
+                      {nameCount > 0 && (
+                        <button
+                          className="research-link"
+                          onClick={() => openTermList(null, true)}
+                        >
+                          核对含中文的主词 · {nameCount} 条
+                          <ChevronRight size={13} aria-hidden="true" />
+                        </button>
+                      )}
                       <span>{cache.sources.length} 个资料来源</span>
                       <span>{cache.usage.webSearchCalls} 次网页工具调用</span>
                       <span>

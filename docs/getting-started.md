@@ -107,6 +107,16 @@ and estimated cost. Open a topic to browse its terms or search by alias,
 translation, topic, or example sentence. The latest run's activity remains in
 memory until another run starts or the knowledge view closes.
 
+For older libraries, Livecap removes redundant aliases on load and uses English
+examples to resolve clear cases of reversed fields. If a headword still contains
+Chinese characters, select **核对含中文的主词** on the overview to compare its
+aliases, example, and sources. This filter identifies entries for review without
+assigning a translation accuracy score.
+
+Automatic speech recognition favors terms related to the meeting topic. For
+equally relevant entries, it alternates between subtopics. Manually selected
+terms retain priority.
+
 The **Usage** page displays estimated costs based on recorded audio duration and
 provider-reported tokens. Refer to provider invoices for actual billing.
 

@@ -2,6 +2,10 @@ import type { Knowledge } from "../../api/client";
 
 export type Term = Knowledge["entries"][number];
 
+export function hasChineseHeadword(entry: Term) {
+  return /[㐀-䶿一-鿿]/u.test(entry.term);
+}
+
 export function countAreas(entries: Term[]) {
   const counts = new Map<string, number>();
   for (const { coverageArea } of entries) {

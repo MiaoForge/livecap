@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { countAreas, filterTerms, type Term } from "./termBrowser";
+import {
+  countAreas,
+  filterTerms,
+  hasChineseHeadword,
+  type Term,
+} from "./termBrowser";
 
 const base = {
   term: "Pipeline",
@@ -34,4 +39,16 @@ it("combines topic filtering with examples, aliases and topic search", () => {
   expect(filterTerms(entries, "软件工程", "CPU")).toEqual([]);
   expect(filterTerms(entries, null, "ci/cd")).toEqual([entries[1]]);
   expect(filterTerms(entries, null, "体系")).toEqual([entries[0]]);
+});
+
+it("flags Chinese in headwords independently of captions and aliases", () => {
+  const list = [
+    { ...base, term: "LLVM 位流", aliases: ["bitstream"] },
+    { ...base, term: "抽象语法树", aliases: ["AST"] },
+    { ...base, term: "AST", aliases: ["抽象语法树"] },
+    ...entries,
+  ];
+  const flagged = list.filter(hasChineseHeadword);
+  expect(flagged).toEqual(list.slice(0, 2));
+  expect(filterTerms(flagged, null, "ast")).toEqual([list[1]]);
 });
