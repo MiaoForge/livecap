@@ -11,10 +11,22 @@ export const stageNames = {
 };
 
 type Update = { time: number; title: string; detail?: string };
+export type AreaProgress = {
+  links: number;
+  terms: number;
+  sites: string[];
+  query?: string;
+  examples: string[];
+};
+
+function emptyArea(): AreaProgress {
+  return { links: 0, terms: 0, sites: [], examples: [] };
+}
+
 export type GenerationTrace = {
   started: number;
   saved?: Pick<Knowledge, "domain" | "focus" | "updatedAt">;
-  byArea: Map<string, { links: number; terms: number }>;
+  byArea: Map<string, AreaProgress>;
   progress: KnowledgeProgress;
   areas: string[];
   sites: Set<string>;
@@ -110,14 +122,23 @@ export function recordProgress(
   const sources = activity?.kind === "sources" ? activity : null;
   const sites = activity?.kind === "read" ? [activity.site] : sources?.sites;
   let byArea = old.byArea;
-  if (progress.area && (sources || activity?.kind === "terms")) {
-    const previous = byArea.get(progress.area);
+  if (
+    progress.area &&
+    (sites || activity?.kind === "terms" || activity?.kind === "searched")
+  ) {
+    const previous = byArea.get(progress.area) ?? emptyArea();
+    const batch = activity?.kind === "terms" ? activity : null;
     byArea = new Map(byArea);
     byArea.set(progress.area, {
-      links: (previous?.links ?? 0) + (sources?.count ?? 0),
-      terms:
-        (previous?.terms ?? 0) +
-        (activity?.kind === "terms" ? activity.count : 0),
+      links: previous.links + (sources?.count ?? 0),
+      terms: previous.terms + (batch?.count ?? 0),
+      query: activity?.kind === "searched" ? activity.query : previous.query,
+      sites: sites
+        ? [...new Set([...previous.sites, ...sites])]
+        : previous.sites,
+      examples: batch
+        ? [...new Set([...batch.examples, ...previous.examples])].slice(0, 4)
+        : previous.examples,
     });
   }
   const replace =
@@ -146,8 +167,36 @@ export function finishTrace(
   time: number,
 ): GenerationTrace {
   const { domain, focus, updatedAt, entries, sources } = cache;
+  // The saved library can differ from streamed batches after deduplication
+  // and supplemental research. Rebuild each preview from the final entries.
+  const byArea = new Map<string, AreaProgress>();
+  for (const name of trace.areas) {
+    byArea.set(name, { ...emptyArea(), query: trace.byArea.get(name)?.query });
+  }
+  const urls = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    const name = entry.coverageArea?.trim() || "未分类";
+    const topic = byArea.get(name) ?? emptyArea();
+    byArea.set(name, topic);
+    topic.terms++;
+    if (topic.examples.length < 4) {
+      topic.examples.push(`${entry.term} · ${entry.translation}`);
+    }
+    const links = urls.get(name) ?? new Set<string>();
+    urls.set(name, links);
+    for (const url of entry.sourceUrls) links.add(url);
+  }
+  for (const [name, topic] of byArea) {
+    const links = urls.get(name);
+    if (!links) continue;
+    topic.links = links.size;
+    topic.sites = [...new Set([...links].map((url) => new URL(url).hostname))];
+  }
   return {
     ...trace,
+    byArea,
+    areas: [...byArea.keys()],
+    terms: entries.length,
     saved: { domain, focus, updatedAt },
     log: [
       {

@@ -93,11 +93,14 @@ choose a different conference for each selected field. Selecting LLVM / Clang
 alone uses the official documentation preset. Combining it with other topics
 uses web research.
 
-During preparation, the activity log shows the latest 80 updates, including
-search queries and source sites when available. Term counts are provisional
-until validation and deduplication finish. You can cancel preparation and
-inspect the latest activity without losing the draft. Requests already sent may
-still incur charges.
+During preparation, the view follows the current research topic. Select a
+different topic to inspect its latest search query, source sites, and sample
+translations when available. Select **跟随当前主题** to resume following the
+active topic. Expand the activity log to inspect the latest 80 updates.
+
+Term counts are provisional until validation and deduplication finish. You can
+cancel preparation and inspect the latest activity without losing the draft.
+Requests already sent may still incur charges.
 
 After saving, the overview shows the final term counts by topic, source count,
 and estimated cost. Open a topic to browse its terms or search by alias,

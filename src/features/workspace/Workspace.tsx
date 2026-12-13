@@ -132,8 +132,7 @@ export function Workspace() {
           : (next[0]?.id ?? null)),
     );
   }
-  const setKnowledge = (next: Knowledge) =>
-    void refreshLibraries(next).catch(fail);
+  const setKnowledge = (next: Knowledge) => refreshLibraries(next).catch(fail);
   async function toggleLibrary(id: string, enabled: boolean) {
     try {
       await api("set_knowledge_enabled", { libraryId: id, enabled });
@@ -724,7 +723,6 @@ export function Workspace() {
                 <p role="alert">知识空间数据加载失败，请重新启动应用重试。</p>
               ) : (
                 <ProductKnowledge
-                  key={selectedLibrary?.id ?? "empty"}
                   libraries={libraries}
                   libraryId={selectedLibrary?.id}
                   onSelectLibrary={setLibraryId}

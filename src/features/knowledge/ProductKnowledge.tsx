@@ -55,7 +55,7 @@ export function ProductKnowledge({
   libraryId?: string;
   onSelectLibrary?: (id: string) => void;
   onToggleLibrary?: (id: string, enabled: boolean) => void;
-  onCache: (k: Knowledge) => void;
+  onCache: (k: Knowledge) => void | Promise<void>;
   hasKey: boolean;
   active: boolean;
   fail: (e: unknown) => void;
@@ -74,6 +74,7 @@ export function ProductKnowledge({
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
     [areaFilter, setAreaFilter] = useState<string | null>(null),
+    [reviewing, setReviewing] = useState(false),
     [generating, setGenerating] = useState(false),
     [cancelling, setCancelling] = useState(false),
     [working, setWorking] = useState(false);
@@ -142,6 +143,7 @@ export function ProductKnowledge({
     let latestProgress = initialProgress;
     let unlisten: (() => void) | undefined;
     setResult(null);
+    setReviewing(false);
     setGenerationModel(settings.knowledgeModel);
     setTrace(startTrace(initialProgress, Date.now()));
     setCancelling(false);
@@ -162,7 +164,8 @@ export function ProductKnowledge({
       });
       const finished = Date.now();
       setTrace((old) => finishTrace(old, next, finished));
-      onCache(next);
+      await onCache(next);
+      setReviewing(true);
       setShowTerms(false);
       setTab("library");
       setPreparing(false);
@@ -200,6 +203,73 @@ export function ProductKnowledge({
       setWorking(false);
     }
   }
+  if (generating || (reviewing && showLog && cache)) {
+    return (
+      <>
+        <div className="heading-row">
+          <h1>知识空间</h1>
+          {!generating && (
+            <button className="ghost" onClick={() => setReviewing(false)}>
+              返回知识库
+            </button>
+          )}
+        </div>
+        {active && (
+          <p className="knowledge-session-notice" role="status">
+            会议进行中，新准备的知识库将在下次会话生效。
+          </p>
+        )}
+        <GenerationProgress
+          domain={domain}
+          focus={focus}
+          model={generationModel}
+          trace={trace}
+          cancelling={cancelling}
+          openTerms={
+            showLog
+              ? (area) => {
+                  setReviewing(false);
+                  openTermList(area);
+                }
+              : undefined
+          }
+          cancel={() => {
+            setCancelling(true);
+            void api("cancel_knowledge").catch((error) => {
+              setCancelling(false);
+              fail(error);
+            });
+          }}
+        />
+
+        {!generating && cache && (
+          <>
+            {missing.length > 0 && (
+              <p className="knowledge-session-notice" role="status">
+                本次保存后，以下子主题没有独立词条：{missing.join("、")}
+              </p>
+            )}
+            <div className="research-row research-result">
+              <span>
+                {cache.sources.length} 个资料来源 · 预估费用{" "}
+                {money(cache.usage.estimatedUsd)}
+                {cache.usage.incomplete && "（统计不完整）"}
+              </span>
+              <button
+                className="primary"
+                onClick={() => {
+                  setReviewing(false);
+                  openTermList(null);
+                }}
+              >
+                查看全部术语 <ChevronRight size={15} />
+              </button>
+            </div>
+          </>
+        )}
+      </>
+    );
+  }
   return (
     <>
       <div className="heading-row">
@@ -221,13 +291,13 @@ export function ProductKnowledge({
             ＋ 准备领域
           </button>
         )}
-        {cache && preparing && !generating && (
+        {cache && preparing && (
           <button className="ghost" onClick={() => setPreparing(false)}>
             返回知识库
           </button>
         )}
       </div>
-      {!generating && !!libraries.length && (
+      {!!libraries.length && (
         <section className="knowledge-libraries" aria-label="已保存的知识领域">
           <header>
             <h2>
@@ -247,11 +317,16 @@ export function ProductKnowledge({
                 <button
                   className="knowledge-library-open"
                   aria-pressed={library.id === libraryId}
-                  disabled={generating}
                   onClick={() => {
                     setPreparing(false);
                     setShowTerms(false);
                     setTab("library");
+                    setReviewing(false);
+                    setDomain(library.cache.domain);
+                    setDrafts((old) => ({
+                      ...old,
+                      [library.cache.domain]: library.cache.focus,
+                    }));
                     onSelectLibrary?.(library.id);
                   }}
                 >
@@ -263,7 +338,6 @@ export function ProductKnowledge({
                   className="knowledge-library-toggle"
                   aria-label={`启用领域：${library.cache.domain} ${library.cache.focus}`}
                   aria-pressed={library.cache.enabled}
-                  disabled={generating}
                   onClick={() =>
                     onToggleLibrary?.(library.id, !library.cache.enabled)
                   }
@@ -286,162 +360,141 @@ export function ProductKnowledge({
             message={result?.message}
             kind={result?.cancelled ? "info" : "error"}
           />
-          {generating ? (
-            <GenerationProgress
-              domain={domain}
-              focus={focus}
-              model={generationModel}
-              trace={trace}
-              cancelling={cancelling}
-              cancel={() => {
-                setCancelling(true);
-                void api("cancel_knowledge").catch((error) => {
-                  setCancelling(false);
-                  fail(error);
-                });
-              }}
-            />
-          ) : (
-            <>
-              {result && trace.log.length > 0 && <ActivityLog trace={trace} />}
-              <div className="intro">
-                <h2>准备你关心的领域</h2>
-                <p className="subtitle">
-                  可选择多个方向，也可以补充自定义主题，一起生成知识库。
-                </p>
-              </div>
-              <div className="domains">
-                {domains.map(({ name, icon, description }) => (
-                  <button
-                    className={"domain " + (domain === name ? "selected" : "")}
-                    key={name}
-                    aria-pressed={domain === name}
-                    onClick={() => setDomain(name)}
-                  >
-                    <span className="domain-glyph">{icon}</span>
-                    <strong>{name}</strong>
-                    <small>{description}</small>
-                    <span className="check">✓</span>
-                  </button>
-                ))}
-              </div>
-              <div className="focus-area">
-                <div className="label-line">
-                  <label htmlFor="knowledge-focus">关注方向</label>
-                  <span>
-                    {research
-                      ? "可多选，每个方向可指定会议"
-                      : current?.groups.length
-                        ? "可多选，选中后可修改"
-                        : "用分号分隔多个主题"}
-                  </span>
-                  <span aria-live="polite">已选 {choices.size} 项</span>
-                  {choices.size > 0 && (
+          {result && trace.log.length > 0 && <ActivityLog trace={trace} />}
+          <div className="intro">
+            <h2>准备你关心的领域</h2>
+            <p className="subtitle">
+              可选择多个方向，也可以补充自定义主题，一起生成知识库。
+            </p>
+          </div>
+          <div className="domains">
+            {domains.map(({ name, icon, description }) => (
+              <button
+                className={"domain " + (domain === name ? "selected" : "")}
+                key={name}
+                aria-pressed={domain === name}
+                onClick={() => setDomain(name)}
+              >
+                <span className="domain-glyph">{icon}</span>
+                <strong>{name}</strong>
+                <small>{description}</small>
+                <span className="check">✓</span>
+              </button>
+            ))}
+          </div>
+          <div className="focus-area">
+            <div className="label-line">
+              <label htmlFor="knowledge-focus">关注方向</label>
+              <span>
+                {research
+                  ? "可多选，每个方向可指定会议"
+                  : current?.groups.length
+                    ? "可多选，选中后可修改"
+                    : "用分号分隔多个主题"}
+              </span>
+              <span aria-live="polite">已选 {choices.size} 项</span>
+              {choices.size > 0 && (
+                <button
+                  className="ghost clear-focus"
+                  onClick={() => setFocus("")}
+                >
+                  清空方向
+                </button>
+              )}
+            </div>
+            {current?.groups.map(({ label, topics }) => (
+              <div
+                className="focus-group"
+                key={label}
+                role="group"
+                aria-label={label}
+              >
+                <span>{label}</span>
+                <div className="chips">
+                  {topics.map((topic) => (
                     <button
-                      className="ghost clear-focus"
-                      onClick={() => setFocus("")}
+                      className="chip"
+                      key={topic}
+                      aria-pressed={choices.has(topic)}
+                      onClick={() => setFocus(toggle(topic))}
                     >
-                      清空方向
+                      {topic}
+                      {research && (
+                        <small>
+                          {venuesFor(topic)?.slice(0, 2).join(" · ")}
+                        </small>
+                      )}
                     </button>
-                  )}
+                  ))}
                 </div>
-                {current?.groups.map(({ label, topics }) => (
-                  <div
-                    className="focus-group"
-                    key={label}
-                    role="group"
-                    aria-label={label}
-                  >
-                    <span>{label}</span>
-                    <div className="chips">
-                      {topics.map((topic) => (
-                        <button
-                          className="chip"
-                          key={topic}
-                          aria-pressed={choices.has(topic)}
-                          onClick={() => setFocus(toggle(topic))}
-                        >
-                          {topic}
-                          {research && (
-                            <small>
-                              {venuesFor(topic)?.slice(0, 2).join(" · ")}
-                            </small>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                    {research &&
-                      topics.map((topic) => {
-                        const selectedArea = selectedResearchArea(
-                          choices.get(topic) ?? "",
-                        );
-                        if (!selectedArea) return null;
-                        return (
-                          <div
-                            key={topic}
-                            className="venue-picker"
-                            role="group"
-                            aria-label={topic + "学术会议"}
+                {research &&
+                  topics.map((topic) => {
+                    const selectedArea = selectedResearchArea(
+                      choices.get(topic) ?? "",
+                    );
+                    if (!selectedArea) return null;
+                    return (
+                      <div
+                        key={topic}
+                        className="venue-picker"
+                        role="group"
+                        aria-label={topic + "学术会议"}
+                      >
+                        <strong>{selectedArea.area}</strong>
+                        {["", ...selectedArea.venues].map((venue) => (
+                          <button
+                            key={venue}
+                            className="chip"
+                            aria-pressed={(selectedArea.venue ?? "") === venue}
+                            onClick={() => setFocus(setVenue(topic, venue))}
                           >
-                            <strong>{selectedArea.area}</strong>
-                            {["", ...selectedArea.venues].map((venue) => (
-                              <button
-                                key={venue}
-                                className="chip"
-                                aria-pressed={
-                                  (selectedArea.venue ?? "") === venue
-                                }
-                                onClick={() => setFocus(setVenue(topic, venue))}
-                              >
-                                {venue || "不限会议"}
-                              </button>
-                            ))}
-                          </div>
-                        );
-                      })}
-                  </div>
-                ))}
-                <textarea
-                  rows={2}
-                  id="knowledge-focus"
-                  className="knowledge-focus-input"
-                  aria-label="知识关注方向"
-                  value={draft}
-                  aria-invalid={overLimit}
-                  aria-describedby="focus-help"
-                  onChange={(e) => setFocus(e.target.value)}
-                  placeholder={current?.example ?? "输入具体主题"}
-                />
-                <small id="focus-help" role={overLimit ? "alert" : undefined}>
-                  {overLimit
-                    ? "关注方向合计最多 600 字，请精简后再生成。"
-                    : "可用分号或换行补充主题，所有方向将合并为一个知识库。"}
-                </small>
+                            {venue || "不限会议"}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
               </div>
-              <div className="setup-footer">
-                <p className="hint">
-                  {broadLlvm
-                    ? "将从 LLVM / Clang 官方文档提取术语并保存到本机。"
-                    : research
-                      ? "优先检索相关学术会议和论文，提取术语保存到本机。"
-                      : "将按主题检索公开资料并提取术语保存到本机。"}
-                </p>
-                {hasKey ? (
-                  <button
-                    className="primary"
-                    disabled={!desktop || invalidFocus}
-                    onClick={() => void generate()}
-                  >
-                    生成知识库 →
-                  </button>
-                ) : (
-                  <button className="primary" onClick={openSettings}>
-                    先连接 OpenAI →
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+            ))}
+            <textarea
+              rows={2}
+              id="knowledge-focus"
+              className="knowledge-focus-input"
+              aria-label="知识关注方向"
+              value={draft}
+              aria-invalid={overLimit}
+              aria-describedby="focus-help"
+              onChange={(e) => setFocus(e.target.value)}
+              placeholder={current?.example ?? "输入具体主题"}
+            />
+            <small id="focus-help" role={overLimit ? "alert" : undefined}>
+              {overLimit
+                ? "关注方向合计最多 600 字，请精简后再生成。"
+                : "可用分号或换行补充主题，所有方向将合并为一个知识库。"}
+            </small>
+          </div>
+          <div className="setup-footer">
+            <p className="hint">
+              {broadLlvm
+                ? "将从 LLVM / Clang 官方文档提取术语并保存到本机。"
+                : research
+                  ? "优先检索相关学术会议和论文，提取术语保存到本机。"
+                  : "将按主题检索公开资料并提取术语保存到本机。"}
+            </p>
+            {hasKey ? (
+              <button
+                className="primary"
+                disabled={!desktop || invalidFocus}
+                onClick={() => void generate()}
+              >
+                生成知识库 →
+              </button>
+            ) : (
+              <button className="primary" onClick={openSettings}>
+                先连接 OpenAI →
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>
