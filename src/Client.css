@@ -455,29 +455,75 @@ footer b {
 }
 
 .label-line span {
-  font-size: 10px;
-  color: #a0a399;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.focus-group {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #56634e;
+}
+
+.focus-group + .focus-group {
+  margin-top: 8px;
 }
 
 .chips {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .chip {
-  font-size: 11px;
-  padding: 8px 12px;
-  border-color: #e3e6dd;
-  border-radius: 6px;
-  color: #56634e;
-  background: transparent;
+  font-size: 12px;
+  padding: 7px 5px;
+  line-height: 1.4;
+  text-wrap: balance;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: #424b3d;
+  background: white;
 }
 
-.chip.selected {
-  color: #56634e;
-  background: #f3ede6;
-  border-color: #e7d9c8;
+.chip small {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  color: #606d57;
+  overflow-wrap: anywhere;
+}
+
+.venue-picker {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 10px;
+  background: #eef2e8;
+  border-radius: 8px;
+}
+
+.venue-picker strong {
+  margin-right: 6px;
+}
+
+.venue-picker .chip {
+  padding: 5px 9px;
+}
+
+.chip:hover {
+  border-color: #9aab89;
+}
+
+.chip[aria-pressed="true"] {
+  background: #e9eee1;
+  border-color: #8e9e7d;
+  color: #35452b;
 }
 
 .setup-footer {
@@ -1043,21 +1089,6 @@ h1 {
 
 .label-line {
   font-size: 13px;
-}
-
-.label-line span:empty {
-  display: none;
-}
-
-.chip {
-  font-size: 12px;
-  padding: 8px 13px;
-}
-
-.chip.selected {
-  background: #e9eee1;
-  border-color: #d9e2cb;
-  color: #576747;
 }
 
 .setup-footer .hint {
@@ -2972,15 +3003,60 @@ main {
 }
 
 .knowledge-prepare {
-  margin-top: 28px;
+  container-type: inline-size;
+  margin-top: 20px;
   max-width: 980px;
 }
 
-.domain-glyph {
-  display: block;
-  font-size: 27px;
-  color: #56634e;
+.knowledge-prepare .intro {
   margin-bottom: 16px;
+}
+
+.knowledge-prepare .domain {
+  min-height: 0;
+  padding: 14px;
+}
+
+.knowledge-prepare .domains {
+  gap: 10px;
+}
+
+@media (max-height: 740px) {
+  .knowledge-prepare .intro {
+    display: none;
+  }
+
+  .knowledge-prepare .focus-area {
+    padding: 14px 0;
+  }
+
+  .knowledge-prepare .domain {
+    padding: 10px 12px;
+  }
+
+  .knowledge-prepare .setup-footer {
+    padding-top: 12px;
+  }
+}
+
+@container (max-width: 610px) {
+  .chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 440px) {
+  .focus-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.domain-glyph {
+  float: left;
+  font-size: 19px;
+  line-height: 1;
+  color: #56634e;
+  margin-right: 8px;
 }
 
 .knowledge-focus-input {

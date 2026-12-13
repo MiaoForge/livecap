@@ -375,9 +375,25 @@ fn response_transport_error(
     format!("{detail}{request_id}。{FAILURE_NOTE}")
 }
 
+fn academic_scope(request: &KnowledgeRequest) -> &'static str {
+    if request.domain != "科研" {
+        return "";
+    }
+    concat!(
+        " Stay within the selected research field. If the focus names a ",
+        "conference, use its research tracks and prioritize that venue's ",
+        "official programs, proceedings and published papers. Otherwise ",
+        "use representative conferences and papers for the field. Focus ",
+        "on recurring research problems, methods and evaluation metrics ",
+        "used in talks. Do not invent papers or venue affiliations."
+    )
+}
+
 fn plan_payload(request: &KnowledgeRequest) -> Value {
     json!({
-        "instructions": PLAN_INSTRUCTIONS,
+        "instructions": format!(
+            "{PLAN_INSTRUCTIONS}{}", academic_scope(request)
+        ),
         "input": json!({"domain": request.domain, "focus": request.focus}).to_string(),
         "reasoning": {"effort": "low"},
         "store": false,
@@ -404,7 +420,9 @@ fn research_payload(
         tool["filters"] = json!({"allowed_domains": ["llvm.org"]});
     }
     json!({
-        "instructions": format!("{RESEARCH_INSTRUCTIONS} {BRIEF_FORMAT}"),
+        "instructions": format!(
+            "{RESEARCH_INSTRUCTIONS} {BRIEF_FORMAT}{}", academic_scope(request)
+        ),
         "input": json!({
             "domain": request.domain,
             "focus": request.focus,
@@ -810,8 +828,10 @@ async fn research_area(
         if remaining_calls == 0 || candidates.is_empty() {
             return Err(format!("{NO_READING}{FAILURE_NOTE}"));
         }
-        payload["instructions"] =
-            json!(format!("{READ_INSTRUCTIONS} {BRIEF_FORMAT}"));
+        payload["instructions"] = json!(format!(
+            "{READ_INSTRUCTIONS} {BRIEF_FORMAT}{}",
+            academic_scope(request)
+        ));
         payload["max_tool_calls"] = json!(remaining_calls);
         let urls: Vec<_> = candidates.iter().map(|s| &s.url).collect();
         let input = json!({

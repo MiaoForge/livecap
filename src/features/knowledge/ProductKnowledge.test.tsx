@@ -110,3 +110,12 @@ it("shows independent saved domains and simultaneous enabled state", () => {
   expect(html).toMatch(/aria-label="启用领域：设计 界面" aria-pressed="false"/);
   expect(html).toContain('aria-label="已保存的知识领域"');
 });
+
+it("offers specific programming topics and preserves the LLVM preset", () => {
+  const html = render(null);
+  expect(button(html, "Go 并发编程")).toBeDefined();
+  expect(button(html, "PostgreSQL 索引优化")).toBeDefined();
+  expect(button(html, "LLVM / Clang")).toBeDefined();
+  expect(button(html, "Web 开发")).toBeUndefined();
+  expect(html).toContain("React 服务端渲染");
+});

@@ -834,3 +834,27 @@ async fn call_retries_transient_server_error() {
     assert_eq!(terms.len(), 1);
     assert_eq!(terms[0].term, "Sema");
 }
+
+#[test]
+fn academic_focus_guides_planning_and_web_research() {
+    let academic = KnowledgeRequest {
+        domain: "科研".into(),
+        focus: "计算机体系结构（ISCA）".into(),
+        source_urls: vec![],
+    };
+    for payload in [
+        plan_payload(&academic),
+        research_payload(&academic, false, "Memory hierarchy"),
+    ] {
+        let input: Value =
+            serde_json::from_str(payload["input"].as_str().unwrap()).unwrap();
+        assert_eq!(input["focus"], academic.focus);
+        assert!(
+            payload["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("proceedings")
+        );
+    }
+    assert_eq!(plan_payload(&request())["instructions"], PLAN_INSTRUCTIONS);
+}

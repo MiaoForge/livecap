@@ -9,24 +9,18 @@ import type {
   KnowledgeProgress,
   Settings,
 } from "../../api/client";
+import { domains } from "./focusTopics";
+import {
+  researchFocus,
+  selectedResearchArea,
+  venuesFor,
+} from "./researchAreas";
+
 export type LearnedTerm = {
   term: string;
   occurrences: number;
   active: boolean;
 };
-const domains = [
-  [
-    "编程",
-    "⌘",
-    "代码、框架与工程实践",
-    ["LLVM / Clang", "Web 开发", "人工智能"],
-  ],
-  ["设计", "◇", "产品、视觉与交互", ["产品设计", "设计系统", "用户研究"]],
-  ["商业", "↗", "战略、市场与团队", ["产品策略", "市场营销", "管理"]],
-  ["科研", "⌬", "论文、方法与学术交流", ["计算机科学", "生物医学", "材料科学"]],
-  ["语言学习", "文", "学习、表达与文化", ["日常会话", "商务表达", "学术英语"]],
-  ["自定义", "＋", "准备你关心的领域", []],
-] as const;
 const termOrder = new Intl.Collator("en", { sensitivity: "base" });
 const termsPerPage = 40;
 const initialProgress: KnowledgeProgress = {
@@ -69,7 +63,9 @@ export function ProductKnowledge({
   const [tab, setTab] = useState("library"),
     [preparing, setPreparing] = useState(!cache),
     [domain, setDomain] = useState(cache?.domain ?? "编程"),
-    [focus, setFocus] = useState(cache?.focus ?? ""),
+    [drafts, setDrafts] = useState<Record<string, string>>(() =>
+      cache ? { [cache.domain]: cache.focus } : {},
+    ),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
     [generating, setGenerating] = useState(false),
@@ -86,6 +82,16 @@ export function ProductKnowledge({
     message: string;
     cancelled: boolean;
   } | null>(null);
+  const current = domains.find((item) => item.name === domain);
+  const focus = drafts[domain] ?? "";
+  const setFocus = (value: string) =>
+    setDrafts((previous) => ({ ...previous, [domain]: value }));
+  const research = domain === "科研";
+  const selectedArea = research
+    ? selectedResearchArea(focus.trim())
+    : undefined;
+  const selectedTopic = selectedArea?.area ?? focus.trim();
+  const needsTopic = domain === "自定义" && !focus.trim();
   const broadLlvm =
     domain === "编程" && focus.trim().toLowerCase() === "llvm / clang";
   const activeStep =
@@ -153,7 +159,7 @@ export function ProductKnowledge({
     setShowTerms(true);
   }
   async function generate() {
-    if (generating || !desktop) return;
+    if (generating || !desktop || needsTopic) return;
     let latestProgress = initialProgress;
     let unlisten: (() => void) | undefined;
     setResult(null);
@@ -382,18 +388,17 @@ export function ProductKnowledge({
             <>
               <div className="intro">
                 <h2>准备你关心的领域</h2>
-                <p className="subtitle">选择内容方向，让专业表达更准确。</p>
+                <p className="subtitle">
+                  选择一个具体方向，或输入你想听懂的主题。
+                </p>
               </div>
               <div className="domains">
-                {domains.map(([name, icon, description]) => (
+                {domains.map(({ name, icon, description }) => (
                   <button
                     className={"domain " + (domain === name ? "selected" : "")}
                     key={name}
                     aria-pressed={domain === name}
-                    onClick={() => {
-                      setDomain(name);
-                      setFocus("");
-                    }}
+                    onClick={() => setDomain(name)}
                   >
                     <span className="domain-glyph">{icon}</span>
                     <strong>{name}</strong>
@@ -403,39 +408,87 @@ export function ProductKnowledge({
                 ))}
               </div>
               <div className="focus-area">
-                <div className="label-line">关注方向</div>
-                <div className="chips">
-                  {domains
-                    .find((d) => d[0] === domain)?.[3]
-                    .map((f) => (
-                      <button
-                        className={"chip " + (focus === f ? "selected" : "")}
-                        key={f}
-                        aria-pressed={focus === f}
-                        onClick={() => setFocus(f)}
+                <label className="label-line" htmlFor="knowledge-focus">
+                  关注方向
+                  <span>
+                    {research
+                      ? "选择研究方向，可再指定会议"
+                      : current?.groups.length
+                        ? "单选，选中后可修改"
+                        : "输入具体主题"}
+                  </span>
+                </label>
+                {current?.groups.map(({ label, topics }) => (
+                  <div
+                    className="focus-group"
+                    key={label}
+                    role="group"
+                    aria-label={label}
+                  >
+                    <span>{label}</span>
+                    <div className="chips">
+                      {topics.map((topic) => (
+                        <button
+                          className="chip"
+                          key={topic}
+                          aria-pressed={selectedTopic === topic}
+                          onClick={() =>
+                            setFocus(selectedTopic === topic ? "" : topic)
+                          }
+                        >
+                          {topic}
+                          {research && (
+                            <small>
+                              {venuesFor(topic)?.slice(0, 2).join(" · ")}
+                            </small>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedArea && topics.includes(selectedArea.area) && (
+                      <div
+                        className="venue-picker"
+                        role="group"
+                        aria-label="选择学术会议"
                       >
-                        {f}
-                      </button>
-                    ))}
-                </div>
+                        <strong>{selectedArea.area}</strong>
+                        {["", ...selectedArea.venues].map((venue) => (
+                          <button
+                            key={venue}
+                            className="chip"
+                            aria-pressed={(selectedArea.venue ?? "") === venue}
+                            onClick={() =>
+                              setFocus(researchFocus(selectedArea.area, venue))
+                            }
+                          >
+                            {venue || "不限会议"}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
                 <input
+                  id="knowledge-focus"
                   className="knowledge-focus-input"
                   aria-label="知识关注方向"
                   value={focus}
                   onChange={(e) => setFocus(e.target.value)}
-                  placeholder="进一步描述关注方向，例如编译器前端与类型系统"
+                  placeholder={current?.example ?? "输入具体主题"}
                 />
               </div>
               <div className="setup-footer">
                 <p className="hint">
                   {broadLlvm
                     ? "将从 LLVM / Clang 官方文档提取术语并保存到本机。"
-                    : "将按主题检索公开资料并提取术语保存到本机。"}
+                    : research
+                      ? "优先检索相关学术会议和论文，提取术语保存到本机。"
+                      : "将按主题检索公开资料并提取术语保存到本机。"}
                 </p>
                 {hasKey ? (
                   <button
                     className="primary"
-                    disabled={!desktop}
+                    disabled={!desktop || needsTopic}
                     onClick={() => void generate()}
                   >
                     生成知识库 →
