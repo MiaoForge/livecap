@@ -6,6 +6,7 @@ import {
   CircleCheck,
   CircleDot,
   ChevronRight,
+  ChevronDown,
   Search,
   BookOpen,
 } from "lucide-react";
@@ -100,6 +101,45 @@ function phaseMessage(trace: GenerationTrace, cancelling: boolean) {
     : `正在查阅「${area}」相关资料`;
 }
 
+const sitePreviewLimit = 8;
+
+function SourceSites({ sites }: { sites: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? sites : sites.slice(0, sitePreviewLimit);
+  return (
+    <div className="research-sources">
+      <div className="research-row">
+        <strong>本主题来源 · {sites.length} 个网站</strong>
+        {sites.length > sitePreviewLimit && (
+          <button
+            className="research-link"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? "收起"
+              : `展开其余 ${sites.length - sitePreviewLimit} 个`}
+            <ChevronDown size={14} />
+          </button>
+        )}
+      </div>
+      <ul className="research-sites" aria-label="来源网站">
+        {visible.map((site) => (
+          <li key={site}>
+            <b aria-hidden="true">
+              {site
+                .replace(/^www\./, "")
+                .charAt(0)
+                .toUpperCase()}
+            </b>
+            <span>{site}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ResearchTopics({
   trace,
   openTerms,
@@ -165,6 +205,11 @@ function ResearchTopics({
       case "terms":
       case "sources":
         return summary || "本批暂无可用资料";
+      case "writing":
+        if (extracting) {
+          return `正在生成词条，已接收 ${activity.characters} 个字符。本批校验后显示预览。`;
+        }
+        return trace.log[0].title;
       case "read":
         return `已读取 ${activity.site} 的资料`;
       case "searched":
@@ -237,7 +282,7 @@ function ResearchTopics({
           )}
         </div>
         <p className="research-desc">{description()}</p>
-        {topic?.query && (
+        {topic?.query && !extracting && !saved && stage !== "saving" && (
           <div className="research-query">
             <Search size={15} />
             {topic.query}
@@ -265,22 +310,7 @@ function ResearchTopics({
             )}
           </div>
         )}
-        {sites.length > 0 && (
-          <ul className="research-sites" aria-label="来源网站">
-            {sites.map((site) => (
-              <li key={site}>
-                <b aria-hidden="true">
-                  {site
-                    .replace(/^www\./, "")
-                    .charAt(0)
-                    .toUpperCase()}
-                </b>
-                {site}
-                <Check size={15} />
-              </li>
-            ))}
-          </ul>
-        )}
+        {sites.length > 0 && <SourceSites sites={sites} />}
       </article>
     </div>
   );
@@ -358,8 +388,8 @@ export function GenerationProgress({
       <ResearchTopics trace={trace} openTerms={openTerms} />
       {!saved && (
         <div className="generation-stats">
-          <span>{trace.sites.size} 个来源网站</span>
-          <span>已提取 {trace.terms} 条（去重前）</span>
+          <span>共 {trace.sites.size} 个来源网站</span>
+          {trace.terms > 0 && <span>已提取 {trace.terms} 条（去重前）</span>}
         </div>
       )}
       <ActivityLog trace={trace} live={!saved} />

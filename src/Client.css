@@ -3288,14 +3288,27 @@ main {
   font-size: 12px;
   color: var(--quiet);
 }
+.research-sources {
+  margin-top: 16px;
+}
+.research-sources > .research-row {
+  flex-wrap: wrap;
+  min-height: 32px;
+}
+.research-sources [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
 .research-sites {
   list-style: none;
   display: grid;
-  gap: 11px;
-  margin: 15px 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 12px 18px;
+  margin: 8px 0 0;
   padding: 0;
-  max-height: 194px;
-  overflow: auto;
+}
+.research-sites span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .research-sites b {
   display: grid;
@@ -3313,10 +3326,6 @@ main {
 }
 .research-sites li:nth-child(3n) b {
   background: #ae5945;
-}
-.research-sites svg {
-  margin-left: auto;
-  color: var(--leaf);
 }
 .research-terms {
   border-top: 1px solid var(--line);

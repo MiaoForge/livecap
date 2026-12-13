@@ -254,3 +254,68 @@ it("distinguishes document batches, supplemental searches and saving", () => {
   expect(saving).toMatch(/<button disabled="">取消生成/);
   expect(saving).not.toContain("已保存到知识空间");
 });
+
+it("shows whole source rows and pending term validation", () => {
+  const planned = recordProgress(
+    start,
+    {
+      ...start.progress,
+      activity: { kind: "plan", areas: ["体系结构"] },
+    },
+    2000,
+  );
+  const topic = {
+    stage: "researching",
+    area: "体系结构",
+    completed: 0,
+    total: 1,
+  } as const;
+  const searched = recordProgress(
+    planned,
+    {
+      ...topic,
+      activity: { kind: "searched", query: "site:gem5.org MESI" },
+    },
+    3000,
+  );
+  const sources = recordProgress(
+    searched,
+    {
+      ...topic,
+      completed: 1,
+      activity: {
+        kind: "sources",
+        count: 16,
+        calls: 1,
+        sites: Array.from({ length: 16 }, (_, i) => `site${i}.org`),
+      },
+    },
+    4000,
+  );
+  const trace = recordProgress(
+    sources,
+    {
+      ...topic,
+      stage: "extracting",
+      activity: { kind: "writing", characters: 1280 },
+    },
+    5000,
+  );
+  const html = renderToStaticMarkup(
+    <GenerationProgress
+      domain="科研"
+      focus="体系结构"
+      model="gpt-6-luna"
+      trace={trace}
+    />,
+  );
+  const panel = html.split("<details")[0];
+  expect(panel).toContain("本主题来源 · 16 个网站");
+  expect(panel).toContain("展开其余 8 个");
+  expect(panel).toContain("site7.org");
+  expect(panel).not.toContain("site8.org");
+  expect(panel).toContain("已接收 1280 个字符");
+  expect(panel).not.toContain("已提取 0 条");
+  expect(panel).not.toContain("site:gem5.org MESI");
+  expect(html).toContain("site:gem5.org MESI");
+});
