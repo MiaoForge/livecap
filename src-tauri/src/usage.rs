@@ -1,3 +1,4 @@
+use crate::openai_responses::TextModel;
 use crate::transcript::{Provider, StreamEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -8,28 +9,49 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 const AUDIO_PER_MINUTE: f64 = 0.017;
-const INPUT_PER_MILLION: f64 = 0.10;
-const CACHED_PER_MILLION: f64 = 0.01;
-const OUTPUT_PER_MILLION: f64 = 0.50;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tokens {
     pub(crate) input: u64,
     pub(crate) cached: u64,
     pub(crate) output: u64,
+    usd: f64,
 }
 
 impl Tokens {
-    pub fn from_response(response: &Value) -> Option<Self> {
+    pub fn from_response(response: &Value, model: TextModel) -> Option<Self> {
         let usage = &response["usage"];
         let input = usage["input_tokens"].as_u64()?;
         let cached = usage["input_tokens_details"]["cached_tokens"].as_u64()?;
         let output = usage["output_tokens"].as_u64()?;
-        (cached <= input).then_some(Self {
+        (cached <= input).then(|| Self::priced(input, cached, output, model))
+    }
+
+    // Price each request before aggregation. Models and context tiers can
+    // differ even within one meeting.
+    pub(crate) fn priced(
+        input: u64,
+        cached: u64,
+        output: u64,
+        model: TextModel,
+    ) -> Self {
+        let (normal, discounted, generated) = match model {
+            TextModel::Luna => (0.10, 0.01, 0.50),
+            TextModel::Terra => (1.00, 0.05, 5.00),
+            TextModel::Sol => (2.00, 0.10, 10.00),
+        };
+        let long = input > 272_000;
+        let prompt =
+            (input - cached) as f64 * normal + cached as f64 * discounted;
+        let usd = (prompt * if long { 2.0 } else { 1.0 }
+            + output as f64 * generated * if long { 1.5 } else { 1.0 })
+            / 1_000_000.0;
+        Self {
             input,
             cached,
             output,
-        })
+            usd,
+        }
     }
 
     pub(crate) fn add(self, other: Self) -> Option<Self> {
@@ -37,14 +59,12 @@ impl Tokens {
             input: self.input.checked_add(other.input)?,
             cached: self.cached.checked_add(other.cached)?,
             output: self.output.checked_add(other.output)?,
+            usd: self.usd + other.usd,
         })
     }
 
     pub(crate) fn estimate(self) -> f64 {
-        ((self.input - self.cached) as f64 * INPUT_PER_MILLION
-            + self.cached as f64 * CACHED_PER_MILLION
-            + self.output as f64 * OUTPUT_PER_MILLION)
-            / 1_000_000.0
+        self.usd
     }
 }
 
@@ -168,6 +188,7 @@ impl Snapshot {
             input: self.input_tokens,
             cached: self.cached_input_tokens,
             output: self.output_tokens,
+            usd: 0.0,
         };
         let Some((tokens, total)) = tokens.and_then(|tokens| {
             previous.add(tokens).map(|total| (tokens, total))
@@ -279,6 +300,16 @@ mod tests {
     }
 
     #[test]
+    fn prices_each_request_before_combining_models_and_context_tiers() {
+        let short = Tokens::priced(200_000, 100_000, 10_000, TextModel::Sol);
+        let long = Tokens::priced(300_000, 100_000, 10_000, TextModel::Terra);
+        assert!((short.estimate() - 0.31).abs() < 1e-12);
+        assert!((long.estimate() - 0.485).abs() < 1e-12);
+        let combined = short.add(long).unwrap();
+        assert!((combined.estimate() - 0.795).abs() < 1e-12);
+    }
+
+    #[test]
     fn sums_submitted_samples_and_prices_cached_input_once() {
         let mut state = state();
         for _ in 0..24 {
@@ -291,15 +322,23 @@ mod tests {
                 .pending_translation_requests,
             1
         );
-        let tokens = Tokens::from_response(&json!({
-            "usage": {"input_tokens": 1_000_000, "input_tokens_details": {"cached_tokens": 500_000}, "output_tokens": 500_000}
-        })).unwrap();
+        let tokens = Tokens::from_response(
+            &json!({
+                "usage": {
+                    "input_tokens": 100_000,
+                    "input_tokens_details": {"cached_tokens": 50_000},
+                    "output_tokens": 50_000
+                }
+            }),
+            TextModel::Luna,
+        )
+        .unwrap();
         state.record(&StreamEvent::TranslationUsage(Some(tokens)));
         let snapshot = state.snapshot("test", Provider::Openai);
         assert_eq!(snapshot.audio_ms, 60_000);
         assert_eq!(snapshot.transcription_usd, Some(0.017));
-        assert!((snapshot.translation_usd.unwrap() - 0.305).abs() < 1e-12);
-        assert!((snapshot.estimated_usd.unwrap() - 0.322).abs() < 1e-12);
+        assert!((snapshot.translation_usd.unwrap() - 0.0305).abs() < 1e-12);
+        assert!((snapshot.estimated_usd.unwrap() - 0.0475).abs() < 1e-12);
         assert_eq!(snapshot.pending_translation_requests, 0);
         assert!(!snapshot.incomplete);
     }
@@ -308,11 +347,7 @@ mod tests {
     fn live_summary_usage_is_separate_from_translation_and_survives_snapshot_updates()
      {
         let mut state = state();
-        let tokens = Tokens {
-            input: 1000,
-            cached: 100,
-            output: 200,
-        };
+        let tokens = Tokens::priced(1000, 100, 200, Default::default());
         state.record(&StreamEvent::TranslationStarted);
         state.record(&StreamEvent::TranslationUsage(Some(tokens)));
         let before = state.snapshot("meeting", Provider::Openai);
@@ -346,9 +381,16 @@ mod tests {
     #[test]
     fn invalid_missing_or_overflowing_usage_stays_incomplete() {
         let mut state = state();
-        let invalid = Tokens::from_response(&json!({
-            "usage": {"input_tokens": 8, "input_tokens_details": {"cached_tokens": 9}, "output_tokens": 2}
-        }));
+        let invalid = Tokens::from_response(
+            &json!({
+                "usage": {
+                    "input_tokens": 8,
+                    "input_tokens_details": {"cached_tokens": 9},
+                    "output_tokens": 2
+                }
+            }),
+            TextModel::Luna,
+        );
         assert!(invalid.is_none());
         state.record(&StreamEvent::TranslationStarted);
         state.record(&StreamEvent::TranslationUsage(invalid));
@@ -359,18 +401,10 @@ mod tests {
                 .estimated_usd
                 .is_none()
         );
-        let full = Tokens {
-            input: u64::MAX,
-            cached: 0,
-            output: 0,
-        };
+        let full = Tokens::priced(u64::MAX, 0, 0, Default::default());
         assert!(
-            full.add(Tokens {
-                input: 1,
-                cached: 0,
-                output: 0
-            })
-            .is_none()
+            full.add(Tokens::priced(1, 0, 0, Default::default()))
+                .is_none()
         );
     }
 }

@@ -1,4 +1,5 @@
 use super::{STORAGE_ERROR, Storage};
+use crate::openai_responses::TextModel;
 use crate::{language::Language, records::SessionMode, transcript::Provider};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,9 @@ use std::collections::HashSet;
 pub struct Settings {
     pub terms: Vec<String>,
     pub model: String,
+    pub translation_model: TextModel,
+    pub analysis_model: TextModel,
+    pub knowledge_model: TextModel,
     pub provider: Provider,
     pub font_size: u32,
     pub always_on_top: bool,
@@ -46,6 +50,9 @@ impl Default for Settings {
         Self {
             terms: Vec::new(),
             model: "stt-rt-v6".into(),
+            translation_model: TextModel::default(),
+            analysis_model: TextModel::default(),
+            knowledge_model: TextModel::default(),
             provider: Provider::default(),
             font_size: 24,
             always_on_top: true,

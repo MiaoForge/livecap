@@ -235,9 +235,11 @@ async fn local_realtime_to_luna_preserves_drafts_and_orders_final_turns() {
         let glossary = vec!["Clang".into()];
         let terms = std::sync::Arc::new(crate::terms::SessionTerms::new("local-session".into(), &glossary, |_| {}));
         let knowledge = Some(crate::knowledge::sample_cache(&["Clang", "Sema", "IR"]));
-        let worker = luna::Worker::start(&http_url, auth, glossary, terms, knowledge, crate::language::Language::Zh, move |event| {
-            translate_emit.send(event).unwrap();
-        }).unwrap();
+        let worker = luna::Worker::start(
+            crate::openai_responses::TextModel::Luna.at(&http_url),
+            auth, glossary, terms, knowledge, crate::language::Language::Zh,
+            move |event| { translate_emit.send(event).unwrap(); },
+        ).unwrap();
         let (tx, mut packets) = mpsc::channel(4);
         let speech = [0, 16].repeat(MIN_SAMPLES);
         tx.send(Packet::Pcm(speech.clone())).await.unwrap();

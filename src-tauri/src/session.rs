@@ -5,7 +5,7 @@ use crate::{
     knowledge::{Generation, KnowledgeCache, merge_asr_terms},
     knowledge_generate,
     live_summary::LiveSummary,
-    luna, openai, openai_responses,
+    luna, openai,
     records::{
         AudioArtifact, NewRecord, RecordInsights, Recorder,
         RecordingsDirectory, SessionMode, WavWriter,
@@ -136,7 +136,8 @@ async fn learn_from_meeting(
     transcript: String,
 ) -> Result<usize, String> {
     let storage = app.state::<Storage>();
-    if !storage.load_settings()?.auto_learn_meeting_terms {
+    let settings = storage.load_settings()?;
+    if !settings.auto_learn_meeting_terms {
         return Ok(0);
     }
     let generation = app.state::<Generation>();
@@ -155,7 +156,10 @@ async fn learn_from_meeting(
             timeout(
                 std::time::Duration::from_secs(300),
                 knowledge_generate::learn_meeting_terms(
-                    auth, transcript, known,
+                    settings.knowledge_model,
+                    auth,
+                    transcript,
+                    known,
                 ),
             )
             .await
@@ -263,7 +267,7 @@ impl Sessions {
                         tauri::async_runtime::spawn(async move {
                             summary
                                 .run(
-                                    openai_responses::ENDPOINT,
+                                    settings.analysis_model.target(),
                                     analysis_auth,
                                     target_language,
                                     stopped,
@@ -597,7 +601,7 @@ async fn run(
             let worker_meter = archive.meter.clone();
             let worker_recorder = archive.recorder.clone();
             let translator = luna::Worker::start(
-                openai_responses::ENDPOINT,
+                settings.translation_model.target(),
                 auth,
                 settings.terms,
                 terms,

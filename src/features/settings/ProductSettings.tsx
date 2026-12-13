@@ -3,8 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { api, desktop } from "../../api/client";
+import { api, desktop, textModels } from "../../api/client";
 import type { Settings, Provider } from "../../api/client";
+const modelFields = [
+  ["translationModel", "实时翻译", "仅用于 OpenAI 字幕和会议翻译"],
+  ["analysisModel", "纪要与问答", "实时摘要、会后纪要和记录问答"],
+  ["knowledgeModel", "知识准备", "资料检索、词条整理和会后术语补充"],
+] as const;
+
 export const languages = [
   ["en", "英语"],
   ["zh", "简体中文"],
@@ -287,6 +293,7 @@ export function ProductSettings({
           ["appearance", "字幕外观"],
           ["language", "语言与翻译"],
           ["storage", "知识与存储"],
+          ["models", "AI 模型"],
           ["connection", "连接服务"],
         ].map(([id, label]) => (
           <button
@@ -437,6 +444,56 @@ export function ProductSettings({
               </Row>
             </>
           )}
+          {tab === "models" && (
+            <>
+              <h2>AI 模型</h2>
+              <p className="model-hint">
+                使用 OpenAI API Key，按实际用量计费。Luna 费用较低， Terra 和
+                Sol 费用较高，响应可能更慢。
+              </p>
+              {modelFields.map(([field, title, description]) => (
+                <Row key={field} title={title} description={description}>
+                  <select
+                    aria-label={title + "模型"}
+                    disabled={active}
+                    value={s[field]}
+                    onChange={(event) =>
+                      change({ [field]: event.target.value })
+                    }
+                  >
+                    {Object.entries(textModels).map(([id, label]) => (
+                      <option key={id} value={id}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+              ))}
+              <Row
+                title="新任务生效"
+                description={
+                  active ? "会话结束后可切换模型" : "已开始的任务继续使用原模型"
+                }
+              >
+                <button
+                  className="small"
+                  disabled={
+                    active ||
+                    modelFields.every(([field]) => s[field] === "gpt-6-luna")
+                  }
+                  onClick={() =>
+                    change({
+                      translationModel: "gpt-6-luna",
+                      analysisModel: "gpt-6-luna",
+                      knowledgeModel: "gpt-6-luna",
+                    })
+                  }
+                >
+                  恢复默认模型
+                </button>
+              </Row>
+            </>
+          )}
           {tab === "connection" && (
             <>
               <h2>连接服务</h2>
@@ -458,7 +515,7 @@ export function ProductSettings({
                     </strong>
                     <small>
                       {provider === "openai"
-                        ? "实时转录 + Luna 翻译"
+                        ? "实时转录与翻译"
                         : "实时转录、翻译与分人"}
                     </small>
                     <span>{keys[provider] ? "● 已配置" : "未配置"}</span>
@@ -537,11 +594,11 @@ export function ProductSettings({
                   {s.provider === "openai" ? "gpt-live-transcribe" : s.model}
                 </span>
               </Row>
-              {s.provider === "openai" && (
-                <Row title="翻译与纪要模型">
-                  <span>gpt-6-luna</span>
-                </Row>
-              )}
+              <Row title="AI 模型" description="OpenAI 翻译、纪要与知识准备">
+                <button className="small" onClick={() => setTab("models")}>
+                  选择模型 →
+                </button>
+              </Row>
             </>
           )}
           {tab === "storage" && (

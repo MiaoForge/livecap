@@ -62,9 +62,14 @@ fn old_settings_receive_caption_defaults_and_validate_new_fields() {
     assert_eq!(initial["captionOpacity"], 0.9);
     assert_eq!(initial["onboardingComplete"], false);
     assert_eq!(initial["fontSize"], 30);
+    for key in ["translationModel", "knowledgeModel", "analysisModel"] {
+        assert_eq!(initial[key], "gpt-6-luna");
+    }
+    assert!(decode_settings(r#"{"analysisModel":"invalid"}"#).is_err());
     let valid: Settings = serde_json::from_value(serde_json::json!({
         "targetLanguage":"ja", "captionMode":"translation",
         "captionTheme":"light", "captionOpacity":0.65, "onboardingComplete":true,
+        "analysisModel":"gpt-6.2-sol", "knowledgeModel":"gpt-6.1-terra",
         "liveMeetingSummary":false
     }))
     .unwrap();
@@ -74,6 +79,9 @@ fn old_settings_receive_caption_defaults_and_validate_new_fields() {
     assert_eq!(saved["captionTheme"], "light");
     assert_eq!(saved["onboardingComplete"], true);
     assert_eq!(saved["liveMeetingSummary"], false);
+    assert_eq!(saved["analysisModel"], "gpt-6.2-sol");
+    assert_eq!(saved["knowledgeModel"], "gpt-6.1-terra");
+    assert_eq!(saved["translationModel"], "gpt-6-luna");
     storage
         .save_settings(Settings {
             target_language: Language::En,
@@ -146,11 +154,7 @@ fn deleting_records_removes_audio_and_related_data_but_preserves_usage() {
             .save_record_analysis(
                 record_id,
                 None,
-                Some(Tokens {
-                    input: 100,
-                    cached: 0,
-                    output: 20,
-                }),
+                Some(Tokens::priced(100, 0, 20, Default::default())),
             )
             .unwrap();
         let connection = storage.connection().unwrap();
@@ -254,11 +258,7 @@ fn records_round_trip_with_legacy_compatibility_and_analysis_usage() {
             },
         )
         .unwrap();
-    let tokens = Tokens {
-        input: 100,
-        cached: 10,
-        output: 40,
-    };
+    let tokens = Tokens::priced(100, 10, 40, Default::default());
     assert!(
         storage
             .save_record_analysis(
@@ -359,11 +359,7 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
         .save_record_analysis(
             id,
             None,
-            Some(Tokens {
-                input: 10,
-                cached: 0,
-                output: 5,
-            }),
+            Some(Tokens::priced(10, 0, 5, Default::default())),
         )
         .unwrap();
     assert_eq!(after_failure.notes, "Point [S1]");

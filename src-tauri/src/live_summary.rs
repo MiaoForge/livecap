@@ -261,7 +261,7 @@ impl LiveSummary {
 
     pub async fn run(
         &self,
-        endpoint: &str,
+        target: crate::openai_responses::Target<'_>,
         auth: HeaderValue,
         language: Language,
         stopped: Arc<AtomicBool>,
@@ -286,7 +286,7 @@ impl LiveSummary {
                 Ok(input) => {
                     let times = input.source_times();
                     let (result, usage) = record_ai::summarize_live(
-                        endpoint,
+                        target,
                         auth.clone(),
                         input,
                         language,
@@ -542,7 +542,7 @@ mod tests {
         let usage = Mutex::new(Vec::new());
         worker
             .run(
-                &endpoint,
+                crate::openai_responses::TextModel::Sol.at(&endpoint),
                 HeaderValue::from_static("Bearer fixture"),
                 Language::Zh,
                 stopped,
@@ -550,6 +550,9 @@ mod tests {
             )
             .await;
         let request = server.join().unwrap();
+        assert_eq!(request["model"], "gpt-6.2-sol");
+        assert_eq!(request["reasoning"]["effort"], "low");
+        assert!(request.get("max_output_tokens").is_none());
         let input: serde_json::Value =
             serde_json::from_str(request["input"].as_str().unwrap()).unwrap();
         assert_eq!(input["meeting_in_progress"], true);
@@ -589,7 +592,8 @@ mod tests {
         ));
         worker
             .run(
-                "http://127.0.0.1:1",
+                crate::openai_responses::TextModel::Luna
+                    .at("http://127.0.0.1:1"),
                 HeaderValue::from_static("Bearer fixture"),
                 Language::Zh,
                 Arc::new(AtomicBool::new(true)),

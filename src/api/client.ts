@@ -3,7 +3,16 @@ import type { TranscriptFrame } from "../domain/captions";
 export { date, money, time } from "../lib/format";
 export const desktop = isTauri();
 export type Provider = "openai" | "soniox";
+export const textModels = {
+  "gpt-6-luna": "GPT-6 Luna",
+  "gpt-6.1-terra": "GPT-6.1 Terra",
+  "gpt-6.2-sol": "GPT-6.2 Sol",
+} as const;
+export type TextModel = keyof typeof textModels;
 export type Settings = {
+  translationModel: TextModel;
+  analysisModel: TextModel;
+  knowledgeModel: TextModel;
   terms: string[];
   model: string;
   provider: Provider;
@@ -117,6 +126,9 @@ export type KnowledgeProgress = {
 export const defaults: Settings = {
   terms: [],
   model: "stt-rt-v6",
+  translationModel: "gpt-6-luna",
+  analysisModel: "gpt-6-luna",
+  knowledgeModel: "gpt-6-luna",
   provider: "openai",
   fontSize: 24,
   alwaysOnTop: true,

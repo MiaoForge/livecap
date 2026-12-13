@@ -6,7 +6,52 @@ use serde_json::Value;
 use std::{sync::OnceLock, time::Duration};
 
 pub const ENDPOINT: &str = "https://api.openai.com/v1/responses";
-pub const LUNA_MODEL: &str = "gpt-6-luna";
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    serde::Deserialize,
+    serde::Serialize,
+    PartialEq,
+    Eq,
+)]
+pub enum TextModel {
+    #[default]
+    #[serde(rename = "gpt-6-luna")]
+    Luna,
+    #[serde(rename = "gpt-6.1-terra")]
+    Terra,
+    #[serde(rename = "gpt-6.2-sol")]
+    Sol,
+}
+
+#[derive(Clone, Copy)]
+pub struct Target<'a> {
+    pub endpoint: &'a str,
+    pub model: TextModel,
+}
+
+impl TextModel {
+    pub fn target(self) -> Target<'static> {
+        self.at(ENDPOINT)
+    }
+
+    pub fn at(self, endpoint: &str) -> Target<'_> {
+        Target {
+            endpoint,
+            model: self,
+        }
+    }
+
+    pub fn fast_effort(self) -> &'static str {
+        match self {
+            Self::Sol => "low",
+            Self::Luna | Self::Terra => "none",
+        }
+    }
+}
 
 pub struct HttpErrors {
     pub network: &'static str,

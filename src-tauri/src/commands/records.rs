@@ -1,6 +1,6 @@
 use crate::{
     commands::shell::open_shell_item,
-    openai_responses, record_ai,
+    record_ai,
     records::{
         self, RecordDetail, RecordListItem, RecordPatch, RecordingsDirectory,
         StorageInfo, UsageEntry,
@@ -113,13 +113,11 @@ pub async fn summarize_record(
 ) -> Result<RecordDetail, String> {
     let record = storage.get_record(id)?;
     let input = record_ai::Input::from_record(&record)?;
-    let language = match record.target_language {
-        Some(language) => language,
-        None => storage.load_settings()?.target_language,
-    };
+    let settings = storage.load_settings()?;
+    let language = record.target_language.unwrap_or(settings.target_language);
     let auth = session::openai_authorization(app)?;
     let (result, usage) = record_ai::summarize(
-        openai_responses::ENDPOINT,
+        settings.analysis_model.target(),
         auth,
         input,
         language,
@@ -153,7 +151,7 @@ pub async fn ask_record(
     let input = record_ai::Input::from_record(&record)?;
     let auth = session::openai_authorization(&app)?;
     let (result, usage) = record_ai::ask_question(
-        openai_responses::ENDPOINT,
+        storage.load_settings()?.analysis_model.target(),
         auth,
         input,
         question,

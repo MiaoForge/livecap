@@ -49,3 +49,31 @@ it.each([false, true])(
     expect(html.includes("由系统管理")).toBe(compositorManagesCaptions);
   },
 );
+
+it.each([false, true])(
+  "shows independent model choices (active=%s)",
+  (active) => {
+    const html = renderToStaticMarkup(
+      <ProductSettings
+        initialTab="models"
+        settings={{
+          ...defaults,
+          analysisModel: "gpt-6.2-sol",
+          knowledgeModel: "gpt-6.1-terra",
+        }}
+        setSettings={() => {}}
+        keys={{}}
+        onKeys={() => {}}
+        active={active}
+        preview={() => {}}
+        fail={() => {}}
+      />,
+    );
+    const selectors = html.match(/<select[^>]*>[\s\S]*?<\/select>/g) ?? [];
+    expect(selectors).toHaveLength(3);
+    ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.1-terra"].forEach((id, i) => {
+      expect(selectors[i]).toContain('value="' + id + '" selected=""');
+      expect(selectors[i].includes('disabled=""')).toBe(active);
+    });
+  },
+);

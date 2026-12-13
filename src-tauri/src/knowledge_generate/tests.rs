@@ -148,7 +148,7 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     ]);
     let progress = Mutex::new(Vec::new());
     let cache = generate(
-        &endpoint,
+        TextModel::Terra.at(&endpoint),
         HeaderValue::from_static("Bearer fixture"),
         &request(),
         |event| progress.lock().unwrap().push(event),
@@ -160,7 +160,10 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     assert!(requests[0].get("tools").is_none());
     assert_eq!(requests[0]["text"]["format"]["type"], "json_schema");
     let search = &requests[1];
-    assert_eq!(search["model"], MODEL);
+    for request in &requests {
+        assert_eq!(request["model"], "gpt-6.1-terra");
+        assert!(request.get("max_output_tokens").is_none());
+    }
     assert_eq!(search["reasoning"]["effort"], "medium");
     assert_eq!(search["store"], false);
     assert_eq!(search["tool_choice"], "required");
@@ -217,7 +220,7 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     assert_eq!(cache.usage.cached_input_tokens, 400);
     assert_eq!(cache.usage.output_tokens, 1450);
     assert!(!cache.usage.incomplete);
-    assert!((cache.usage.estimated_usd.unwrap() - 0.081349).abs() < 1e-10);
+    assert!((cache.usage.estimated_usd.unwrap() - 0.09347).abs() < 1e-10);
     cache.validate_generated().unwrap();
     let events = progress.lock().unwrap();
     assert_eq!(events.first().unwrap().stage, "planning");
@@ -244,7 +247,7 @@ async fn rejects_search_without_a_completed_search_action_before_extraction() {
     });
     let (endpoint, mock) = mock_responses(vec![plan(), response]);
     let error = generate(
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         HeaderValue::from_static("Bearer fixture"),
         &request(),
         |_| {},
@@ -263,7 +266,7 @@ async fn reports_when_openai_truncates_the_result() {
     });
     let (endpoint, mock) = mock_responses(vec![response]);
     let error = generate(
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         HeaderValue::from_static("Bearer fixture"),
         &request(),
         |_| {},
@@ -291,7 +294,7 @@ async fn truncated_research_reuses_complete_lines_without_another_search() {
     let (endpoint, mock) = mock_responses(vec![response]);
     let (responses, brief, sources, calls) = research_area(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         &request(),
         true,
@@ -302,7 +305,10 @@ async fn truncated_research_reuses_complete_lines_without_another_search() {
     assert_eq!(brief, line);
     assert_eq!(sources[0].url, DOCS);
     assert_eq!(calls, 2);
-    assert_eq!(sum_usage(&responses, calls).output_tokens, 200);
+    assert_eq!(
+        sum_usage(&responses, calls, TextModel::Luna).output_tokens,
+        200
+    );
     assert_eq!(mock.join().unwrap().len(), 1);
 }
 
@@ -313,7 +319,7 @@ async fn truncated_research_reads_candidates_within_remaining_budget() {
     let (endpoint, mock) = mock_responses(vec![first, research()]);
     let (responses, brief, _, calls) = research_area(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         &request(),
         true,
@@ -326,7 +332,10 @@ async fn truncated_research_reads_candidates_within_remaining_budget() {
     assert!(requests[1]["input"].as_str().unwrap().contains(DOCS));
     assert!(brief.contains("parsed program"));
     assert_eq!(calls, MAX_SEARCH_CALLS);
-    assert_eq!(sum_usage(&responses, calls).output_tokens, 400);
+    assert_eq!(
+        sum_usage(&responses, calls, TextModel::Luna).output_tokens,
+        400
+    );
 }
 
 #[tokio::test]
@@ -345,7 +354,7 @@ async fn incomplete_research_never_bypasses_filters_or_tool_budget() {
         let (endpoint, mock) = mock_responses(vec![response]);
         let error = research_area(
             &Client::new(),
-            &endpoint,
+            TextModel::Luna.at(&endpoint),
             &HeaderValue::from_static("Bearer fixture"),
             &request(),
             true,
@@ -386,7 +395,7 @@ fn rejects_malformed_entries_and_marks_partial_usage() {
         extract_entries(&ungrounded, &sources, true, &areas()).unwrap_err(),
         NO_ENTRIES
     );
-    let known = sum_usage(&[research(), Value::Null], 2);
+    let known = sum_usage(&[research(), Value::Null], 2, TextModel::Luna);
     assert!(known.incomplete);
     assert!(known.estimated_usd.is_none());
     assert_eq!(known.web_search_calls, 2);
@@ -403,7 +412,7 @@ async fn search_without_reading_uses_remaining_calls_to_read_a_source() {
     let (endpoint, mock) = mock_responses(vec![search, reading]);
     let (responses, _, sources, calls) = research_area(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         &request(),
         true,
@@ -475,7 +484,7 @@ async fn meeting_learning_does_not_research_code_only_candidates() {
     let (endpoint, mock) = mock_responses(vec![detected]);
     let cache = learn_meeting_terms_at(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         "Try -O2 __attribute__ and get_value".into(),
         Vec::new(),
@@ -548,7 +557,7 @@ async fn coverage_gaps_trigger_one_targeted_supplement_round() {
     ]);
     let progress = Mutex::new(Vec::new());
     let cache = generate(
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         HeaderValue::from_static("Bearer fixture"),
         &request(),
         |event| progress.lock().unwrap().push(event),
@@ -614,7 +623,7 @@ async fn partial_coverage_after_the_supplement_round_preserves_valid_entries() {
         extraction(json!([entry("Clang AST", DOCS)])),
     ]);
     let cache = generate(
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         HeaderValue::from_static("Bearer fixture"),
         &request(),
         |_| {},
@@ -644,7 +653,7 @@ async fn meeting_learning_searches_only_new_spoken_terms_and_keeps_verified_matc
     ]);
     let cache = learn_meeting_terms_at(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         "We discussed PGO and Sema. Private meeting sentence.".into(),
         vec!["Sema".into()],
@@ -720,7 +729,7 @@ async fn official_document_batch_sends_sections_and_accepts_source_backed_terms(
     ]))]);
     let (_, terms) = extract_document_batch(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         "AST",
         DOCS,
@@ -808,7 +817,7 @@ async fn call_retries_transient_server_error() {
     });
     let (_, terms) = extract_document_batch(
         &Client::new(),
-        &endpoint,
+        TextModel::Luna.at(&endpoint),
         &HeaderValue::from_static("Bearer fixture"),
         "AST",
         DOCS,

@@ -4,7 +4,7 @@ use crate::{
     knowledge::{
         Generation, KnowledgeCache, KnowledgeLibrary, KnowledgeRequest,
     },
-    knowledge_generate, openai_responses, session,
+    knowledge_generate, session,
     storage::Storage,
     transcript::Provider,
 };
@@ -37,6 +37,7 @@ pub async fn generate_knowledge(
         );
     }
     request.validate()?;
+    let model = app.state::<Storage>().load_settings()?.knowledge_model;
     let mut ticket = generation.begin()?;
     let key_app = app.clone();
     let key = tauri::async_runtime::spawn_blocking(move || {
@@ -49,7 +50,7 @@ pub async fn generate_knowledge(
     drop(key);
     let mut cache = ticket
         .wait(knowledge_generate::generate(
-            openai_responses::ENDPOINT,
+            model.target(),
             authorization,
             &request,
             |progress| {
