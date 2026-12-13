@@ -390,9 +390,18 @@ fn academic_scope(request: &KnowledgeRequest) -> &'static str {
 }
 
 fn plan_payload(request: &KnowledgeRequest) -> Value {
+    let multi = if request.focus.contains('；') {
+        concat!(
+            " Each semicolon-separated focus is requested. Cover them all, ",
+            "grouping related topics if needed. Keep each conference paired ",
+            "with its own field."
+        )
+    } else {
+        ""
+    };
     json!({
         "instructions": format!(
-            "{PLAN_INSTRUCTIONS}{}", academic_scope(request)
+            "{PLAN_INSTRUCTIONS}{multi}{}", academic_scope(request)
         ),
         "input": json!({"domain": request.domain, "focus": request.focus}).to_string(),
         "reasoning": {"effort": "low"},

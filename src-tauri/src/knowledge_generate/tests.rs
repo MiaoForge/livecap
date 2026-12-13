@@ -858,3 +858,18 @@ fn academic_focus_guides_planning_and_web_research() {
     }
     assert_eq!(plan_payload(&request())["instructions"], PLAN_INSTRUCTIONS);
 }
+
+#[test]
+fn mixed_focus_keeps_non_llvm_sources_available() {
+    let mixed = KnowledgeRequest {
+        domain: "编程".into(),
+        focus: "Go 并发编程；LLVM / Clang".into(),
+        source_urls: vec![],
+    };
+    assert!(!llvm_clang_preset(&mixed));
+    assert!(!restrict_llvm_sources(&mixed));
+    let plan = plan_payload(&mixed);
+    let input: Value =
+        serde_json::from_str(plan["input"].as_str().unwrap()).unwrap();
+    assert_eq!(input["focus"], mixed.focus);
+}

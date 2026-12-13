@@ -454,6 +454,13 @@ footer b {
   gap: 9px;
 }
 
+.label-line .clear-focus {
+  margin-left: auto;
+  padding: 0;
+  color: #526348;
+  font-size: 12px;
+}
+
 .label-line span {
   font-size: 12px;
   color: var(--muted);
@@ -3059,7 +3066,20 @@ main {
   margin-right: 8px;
 }
 
+#focus-help {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#focus-help[role="alert"] {
+  color: #a13721;
+}
+
 .knowledge-focus-input {
+  display: block;
+  line-height: 1.5;
   margin-top: 16px;
   width: 100%;
   font-size: 13px;
