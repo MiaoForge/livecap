@@ -29,6 +29,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - name: Align macOS checks with the Tauri build
+        if: runner.os == 'macOS'
+        run: node scripts/macos-ci-env.mjs >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri

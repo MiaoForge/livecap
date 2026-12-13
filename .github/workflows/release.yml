@@ -60,6 +60,9 @@ jobs:
         with:
           components: rustfmt, clippy
           targets: ${{ matrix.target }}
+      - name: Align macOS checks with the Tauri build
+        if: runner.os == 'macOS'
+        run: node scripts/macos-ci-env.mjs >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
