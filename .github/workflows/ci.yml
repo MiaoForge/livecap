@@ -32,6 +32,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -44,10 +46,14 @@ jobs:
         run: sh scripts/test-macos-audio.sh
       - name: Build Windows and Linux executables
         if: runner.os != 'macOS'
-        run: npm run tauri -- build --debug --no-bundle -- --locked
+        run:
+          npm run tauri -- build --debug --no-bundle --config
+          .github/ci-build.json -- --locked
       - name: Build macOS application and disk image
         if: runner.os == 'macOS'
-        run: npm run tauri -- build --debug --bundles app,dmg -- --locked
+        run:
+          npm run tauri -- build --debug --bundles app,dmg --config
+          .github/ci-build.json -- --locked
       - name: Verify application signatures in macOS artifacts
         if: runner.os == 'macOS'
         run: node scripts/verify-macos-bundles.mjs src-tauri/target/debug/bundle

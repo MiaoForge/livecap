@@ -24,8 +24,11 @@ audio capture, system credentials, and the local database require the Tauri app.
 | `npm run tauri -- build --debug --no-bundle -- --locked` | Build the desktop executable                              |
 
 CI checks pull requests and pushes to `main` on Windows, macOS, and Ubuntu 24.04
-with npm and Rust caches. macOS CI and release packages use `macos-latest` on
-Apple Silicon. Release builds run the same checks before signing the installer.
+with npm and Rust caches. Only main CI saves the shared Rust dependency cache.
+Debug packaging reuses the frontend output from `npm run check`. The
+[release workflow](releases.md) requires checks for the tagged commit before
+publication. macOS jobs use `macos-latest` on Apple Silicon.
+
 The test suite covers application behavior with fixtures and local test
 services. Live provider quality and native UI behavior need separate
 verification.

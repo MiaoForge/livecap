@@ -15,9 +15,26 @@ Set the following in the repository's GitHub Actions settings.
 | `TAURI_SIGNING_PRIVATE_KEY`          | Secret   | Contents of the matching private key file     |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret   | Signing key password, if set                  |
 
-Generate the key with `npm run tauri -- signer generate`. The workflow runs the
-standard checks and publishes a signed Windows x64 NSIS installer, signature,
-and update manifest to the tagged release.
+Generate the key with `npm run tauri -- signer generate`.
+
+## Build and publication
+
+Windows x64 and macOS Apple Silicon build in parallel. Each job restores the
+main branch's Rust cache, uses Thin LTO for release compilation, and stages
+signed assets. Debug dependencies in the cache may still need recompilation for
+the release profile.
+
+If a push to `main` triggered CI for the exact tagged commit, packaging can
+overlap with that run. Publication requires that run to succeed. If it failed or
+was canceled, rerun CI for that commit before retrying publication. When no
+matching run exists, both packaging jobs run `npm run check` and the macOS job
+also runs the PCM conversion test.
+
+A single publisher creates the release with the Windows NSIS installer, macOS
+disk image, updater archive, both updater signatures, and one manifest. A failed
+build blocks both platforms. Rerun failed jobs to retry. If the release already
+exists, the publisher reuses its manifest so the signatures match its assets.
+Only the publisher has write access to repository contents.
 
 ## Update feed
 
@@ -36,12 +53,6 @@ Settings. See the
 manifest and signature format.
 
 ## macOS releases
-
-After the Windows release is published, the macOS job checks the project and
-builds an Apple Silicon `.app` and `.dmg`. It uploads a signed updater archive
-and adds `darwin-aarch64` to the same versioned manifest and update feed. If the
-macOS job fails, rerun it to finish publication; the Windows release remains
-available.
 
 macOS packages use an **ad-hoc signature**
 (`bundle.macOS.signingIdentity: "-"`). No Apple Developer ID certificate or
