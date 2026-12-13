@@ -274,6 +274,90 @@ async fn reports_when_openai_truncates_the_result() {
     assert_eq!(mock.join().unwrap().len(), 1);
 }
 
+fn truncated_research(text: &str) -> Value {
+    let mut response = research();
+    response["status"] = json!("incomplete");
+    response["incomplete_details"] = json!({"reason": "max_output_tokens"});
+    response["output"][2]["content"][0]["text"] = json!(text);
+    response
+}
+
+#[tokio::test]
+async fn truncated_research_reuses_complete_lines_without_another_search() {
+    let line = "AST | parsed program | [Clang](https://clang.llvm.org)";
+    let response = truncated_research(&format!(
+        "Inventory\n{line}\nSema | analysis | [Cl"
+    ));
+    let (endpoint, mock) = mock_responses(vec![response]);
+    let (responses, brief, sources, calls) = research_area(
+        &Client::new(),
+        &endpoint,
+        &HeaderValue::from_static("Bearer fixture"),
+        &request(),
+        true,
+        "AST",
+    )
+    .await
+    .unwrap();
+    assert_eq!(brief, line);
+    assert_eq!(sources[0].url, DOCS);
+    assert_eq!(calls, 2);
+    assert_eq!(sum_usage(&responses, calls).output_tokens, 200);
+    assert_eq!(mock.join().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn truncated_research_reads_candidates_within_remaining_budget() {
+    let mut first = truncated_research("AST | cut off");
+    first["output"].as_array_mut().unwrap().pop();
+    let (endpoint, mock) = mock_responses(vec![first, research()]);
+    let (responses, brief, _, calls) = research_area(
+        &Client::new(),
+        &endpoint,
+        &HeaderValue::from_static("Bearer fixture"),
+        &request(),
+        true,
+        "AST",
+    )
+    .await
+    .unwrap();
+    let requests = mock.join().unwrap();
+    assert_eq!(requests[1]["max_tool_calls"], 2);
+    assert!(requests[1]["input"].as_str().unwrap().contains(DOCS));
+    assert!(brief.contains("parsed program"));
+    assert_eq!(calls, MAX_SEARCH_CALLS);
+    assert_eq!(sum_usage(&responses, calls).output_tokens, 400);
+}
+
+#[tokio::test]
+async fn incomplete_research_never_bypasses_filters_or_tool_budget() {
+    let mut filtered = truncated_research("AST | parsed program | [1]\n");
+    filtered["incomplete_details"]["reason"] = json!("content_filter");
+    let mut exhausted = truncated_research("AST | incomplete");
+    let extra = exhausted["output"][1].clone();
+    exhausted["output"]
+        .as_array_mut()
+        .unwrap()
+        .extend([extra.clone(), extra]);
+    for (response, reason) in
+        [(filtered, "内容过滤"), (exhausted, "缩小主题范围")]
+    {
+        let (endpoint, mock) = mock_responses(vec![response]);
+        let error = research_area(
+            &Client::new(),
+            &endpoint,
+            &HeaderValue::from_static("Bearer fixture"),
+            &request(),
+            true,
+            "AST",
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains(reason));
+        assert_eq!(mock.join().unwrap().len(), 1);
+    }
+}
+
 #[test]
 fn rejects_malformed_entries_and_marks_partial_usage() {
     let sources = research_sources(&research(), true);
