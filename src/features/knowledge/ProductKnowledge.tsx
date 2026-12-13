@@ -10,7 +10,13 @@ import type {
   Settings,
 } from "../../api/client";
 import { GenerationProgress, ActivityLog } from "./GenerationProgress";
-import { startTrace, recordProgress, stageNames } from "./generationTrace";
+import { countAreas, filterTerms } from "./termBrowser";
+import {
+  finishTrace,
+  startTrace,
+  recordProgress,
+  stageNames,
+} from "./generationTrace";
 import { domains } from "./focusTopics";
 import { focusSelection } from "./focusSelection";
 import { selectedResearchArea, venuesFor } from "./researchAreas";
@@ -67,6 +73,7 @@ export function ProductKnowledge({
     ),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
+    [areaFilter, setAreaFilter] = useState<string | null>(null),
     [generating, setGenerating] = useState(false),
     [cancelling, setCancelling] = useState(false),
     [working, setWorking] = useState(false);
@@ -105,23 +112,26 @@ export function ProductKnowledge({
         : [],
     [cache, showTerms],
   );
-  const needle = query.trim().toLowerCase();
-  const filtered = needle
-    ? ordered.filter((entry) =>
-        [
-          entry.term,
-          ...(entry.aliases ?? []),
-          entry.translation,
-          entry.meaning,
-        ].some((value) => value.toLowerCase().includes(needle)),
-      )
-    : ordered;
+  const areas = useMemo(() => countAreas(cache?.entries ?? []), [cache]);
+  const saved = trace.saved;
+  const showLog =
+    saved &&
+    cache &&
+    saved.domain === cache.domain &&
+    saved.focus === cache.focus &&
+    saved.updatedAt === cache.updatedAt;
+  const missing = showLog ? trace.areas.filter((name) => !areas.has(name)) : [];
+  const filtered = useMemo(
+    () => filterTerms(ordered, areaFilter, query),
+    [ordered, areaFilter, query],
+  );
   const pageCount = Math.max(1, Math.ceil(filtered.length / termsPerPage));
   const pageIndex = Math.min(termPage, pageCount - 1);
   const pageStart = pageIndex * termsPerPage;
   const visibleTerms = filtered.slice(pageStart, pageStart + termsPerPage);
-  const entry = visibleTerms.find((e) => e.term === selected);
-  function openTermList() {
+  const entry = visibleTerms.find((item) => item.term === selected);
+  function openTermList(area: string | null) {
+    setAreaFilter(area);
     setQuery("");
     setSelected(null);
     setTermPage(0);
@@ -150,6 +160,8 @@ export function ProductKnowledge({
         request: { domain, focus, sourceUrls: [] },
         consent: true,
       });
+      const finished = Date.now();
+      setTrace((old) => finishTrace(old, next, finished));
       onCache(next);
       setShowTerms(false);
       setTab("library");
@@ -236,7 +248,12 @@ export function ProductKnowledge({
                   className="knowledge-library-open"
                   aria-pressed={library.id === libraryId}
                   disabled={generating}
-                  onClick={() => onSelectLibrary?.(library.id)}
+                  onClick={() => {
+                    setPreparing(false);
+                    setShowTerms(false);
+                    setTab("library");
+                    onSelectLibrary?.(library.id);
+                  }}
                 >
                   <strong>{library.cache.domain}</strong>
                   <span>{library.cache.focus || "通用领域资料"}</span>
@@ -460,9 +477,31 @@ export function ProductKnowledge({
                       setTermPage(0);
                       setSelected(null);
                     }}
-                    placeholder="搜索术语、缩写或中文"
+                    placeholder="搜索术语、缩写、译法或例句"
                   />
                 </div>
+                {areas.size > 1 && (
+                  <div
+                    className="term-areas"
+                    aria-label="按子主题筛选"
+                    role="group"
+                  >
+                    {[null, ...areas.keys()].map((name) => (
+                      <button
+                        key={JSON.stringify(name)}
+                        aria-pressed={areaFilter === name}
+                        onClick={() => {
+                          setAreaFilter(name);
+                          setTermPage(0);
+                          setSelected(null);
+                        }}
+                      >
+                        {name === null ? "全部" : name || "未分类"} ·{" "}
+                        {name === null ? ordered.length : areas.get(name)}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div
                   className={"knowledge-browser " + (entry ? "has-detail" : "")}
                 >
@@ -493,6 +532,11 @@ export function ProductKnowledge({
                               >
                                 {term.term}
                               </button>
+                              {areaFilter === null && areas.size > 1 && (
+                                <small className="term-area-label">
+                                  {term.coverageArea || "未分类"}
+                                </small>
+                              )}
                             </td>
                             <td>{term.translation}</td>
                           </tr>
@@ -542,7 +586,9 @@ export function ProductKnowledge({
                       >
                         ×
                       </button>
-                      <span className="eyebrow">领域词汇</span>
+                      <span className="eyebrow">
+                        {entry.coverageArea || "领域词汇"}
+                      </span>
                       <h2>{entry.term}</h2>
                       <p>{entry.meaning}</p>
                       {!!entry.aliases?.length && (
@@ -553,6 +599,12 @@ export function ProductKnowledge({
                       )}
                       <h3>字幕表达</h3>
                       <p>{entry.translation}</p>
+                      {entry.example && (
+                        <>
+                          <h3>英文例句（模型生成）</h3>
+                          <p lang="en">{entry.example}</p>
+                        </>
+                      )}
                       <h3>资料来源</h3>
                       {entry.sourceUrls.map((url) => (
                         <button
@@ -577,43 +629,77 @@ export function ProductKnowledge({
                 </div>
               </section>
             ) : (
-              <div className="knowledge-overview knowledge-overview-link">
-                <button
-                  type="button"
-                  className="knowledge-open-terms"
-                  onClick={openTermList}
-                >
-                  <span className="knowledge-emblem" aria-hidden="true">
-                    ▦
-                  </span>
-                  <span className="knowledge-overview-name">
-                    <strong>{cache?.domain}</strong>
-                    <small>
-                      {cache?.focus || "领域资料与专业表达"} · 更新于{" "}
-                      {cache ? date(cache.updatedAt) : ""}
-                    </small>
-                  </span>
-                  <span className="knowledge-overview-stats">
-                    <b>{cache?.entries.length}</b>
-                    <small>专业词汇</small>
-                  </span>
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-                <button
-                  className={cache?.enabled ? "active small" : "small"}
-                  aria-pressed={cache?.enabled ?? false}
-                  onClick={() =>
-                    void api<Knowledge>("set_knowledge_enabled", {
-                      enabled: !cache?.enabled,
-                      libraryId,
-                    })
-                      .then(onCache)
-                      .catch(fail)
-                  }
-                >
-                  {cache?.enabled ? "● 已启用" : "启用"}
-                </button>
-              </div>
+              <>
+                <div className="knowledge-overview knowledge-overview-link">
+                  <button
+                    type="button"
+                    className="knowledge-open-terms"
+                    onClick={() => openTermList(null)}
+                  >
+                    <span className="knowledge-emblem" aria-hidden="true">
+                      ▦
+                    </span>
+                    <span className="knowledge-overview-name">
+                      <strong>{cache?.domain}</strong>
+                      <small>
+                        {cache?.focus || "领域资料与专业表达"} · 更新于{" "}
+                        {cache ? date(cache.updatedAt) : ""}
+                      </small>
+                    </span>
+                    <span className="knowledge-overview-stats">
+                      <b>{cache?.entries.length}</b>
+                      <small>专业词汇</small>
+                    </span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    className={cache?.enabled ? "active small" : "small"}
+                    aria-pressed={cache?.enabled ?? false}
+                    onClick={() =>
+                      void api<Knowledge>("set_knowledge_enabled", {
+                        enabled: !cache?.enabled,
+                        libraryId,
+                      })
+                        .then(onCache)
+                        .catch(fail)
+                    }
+                  >
+                    {cache?.enabled ? "● 已启用" : "启用"}
+                  </button>
+                </div>
+                {cache && (
+                  <div className="knowledge-summary">
+                    <div className="generation-stats">
+                      <span>{cache.sources.length} 个资料来源</span>
+                      <span>{cache.usage.webSearchCalls} 次网页工具调用</span>
+                      <span>
+                        预估费用 {money(cache.usage.estimatedUsd)}
+                        {cache.usage.incomplete && "（统计不完整）"}
+                      </span>
+                    </div>
+                    {[...areas.keys()].some(Boolean) ? (
+                      <div
+                        className="term-areas"
+                        role="group"
+                        aria-label="按子主题查看术语"
+                      >
+                        {[...areas].map(([name, count]) => (
+                          <button key={name} onClick={() => openTermList(name)}>
+                            {name || "未分类"} · {count} 条
+                            <ChevronRight size={13} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {missing.length > 0 && (
+                      <p className="knowledge-session-notice" role="status">
+                        本次保存后，以下子主题没有独立词条：{missing.join("、")}
+                      </p>
+                    )}
+                    {showLog && <ActivityLog trace={trace} />}
+                  </div>
+                )}
+              </>
             )
           ) : (
             <>

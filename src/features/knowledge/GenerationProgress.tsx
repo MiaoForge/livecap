@@ -11,10 +11,12 @@ export function ActivityLog({
   trace: GenerationTrace;
   live?: boolean;
 }) {
+  const elapsed = durationClock(Math.max(0, trace.log[0].time - trace.started));
   return (
     <details className="generation-log" open={live}>
       <summary>
         {live ? "实时动态" : "上次生成记录"} · 最近 {trace.log.length} 条
+        {trace.saved && ` · 用时 ${elapsed}`}
       </summary>
       <ol>
         {trace.log.map(({ time, title, detail }, index) => (
@@ -133,11 +135,19 @@ export function GenerationProgress({
       </div>
       {areas.length > 0 && (
         <div className="generation-areas" aria-label="研究范围">
-          {areas.map((name) => (
-            <span key={name} aria-current={area === name ? "step" : undefined}>
-              {name}
-            </span>
-          ))}
+          {areas.map((name) => {
+            const stats = trace.byArea.get(name);
+            return (
+              <span
+                key={name}
+                aria-current={area === name ? "step" : undefined}
+              >
+                {name}
+                {stats && stats.links > 0 && ` · ${stats.links} 个链接`}
+                {stats && stats.terms > 0 && ` · ${stats.terms} 条术语`}
+              </span>
+            );
+          })}
         </div>
       )}
       <ActivityLog trace={trace} live />

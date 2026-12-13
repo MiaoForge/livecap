@@ -103,6 +103,7 @@ export type Knowledge = {
     term: string;
     aliases?: string[];
     coverageArea?: string;
+    example?: string;
     meaning: string;
     translation: string;
     sourceUrls: string[];

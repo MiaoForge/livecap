@@ -99,6 +99,11 @@ until validation and deduplication finish. You can cancel preparation and
 inspect the latest activity without losing the draft. Requests already sent may
 still incur charges.
 
+After saving, the overview shows the final term counts by topic, source count,
+and estimated cost. Open a topic to browse its terms or search by alias,
+translation, topic, or example sentence. The latest run's activity remains in
+memory until another run starts or the knowledge view closes.
+
 The **Usage** page displays estimated costs based on recorded audio duration and
 provider-reported tokens. Refer to provider invoices for actual billing.
 

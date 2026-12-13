@@ -1,4 +1,4 @@
-import type { KnowledgeProgress } from "../../api/client";
+import type { Knowledge, KnowledgeProgress } from "../../api/client";
 
 export const stageNames = {
   planning: "规划研究范围",
@@ -13,6 +13,8 @@ export const stageNames = {
 type Update = { time: number; title: string; detail?: string };
 export type GenerationTrace = {
   started: number;
+  saved?: Pick<Knowledge, "domain" | "focus" | "updatedAt">;
+  byArea: Map<string, { links: number; terms: number }>;
   progress: KnowledgeProgress;
   areas: string[];
   sites: Set<string>;
@@ -85,6 +87,7 @@ export function startTrace(
     started,
     progress,
     areas: [],
+    byArea: new Map(),
     sites: new Set(),
     terms: 0,
     calls: 0,
@@ -106,6 +109,17 @@ export function recordProgress(
     return old;
   const sources = activity?.kind === "sources" ? activity : null;
   const sites = activity?.kind === "read" ? [activity.site] : sources?.sites;
+  let byArea = old.byArea;
+  if (progress.area && (sources || activity?.kind === "terms")) {
+    const previous = byArea.get(progress.area);
+    byArea = new Map(byArea);
+    byArea.set(progress.area, {
+      links: (previous?.links ?? 0) + (sources?.count ?? 0),
+      terms:
+        (previous?.terms ?? 0) +
+        (activity?.kind === "terms" ? activity.count : 0),
+    });
+  }
   const replace =
     activity?.kind === "writing" &&
     old.progress.activity?.kind === "writing" &&
@@ -113,6 +127,7 @@ export function recordProgress(
     old.progress.area === progress.area;
   return {
     ...old,
+    byArea,
     progress,
     areas: activity?.kind === "plan" ? activity.areas : old.areas,
     sites: sites ? new Set([...old.sites, ...sites]) : old.sites,
@@ -121,6 +136,26 @@ export function recordProgress(
     log: [
       { time, ...describe(progress) },
       ...old.log.slice(replace ? 1 : 0, replace ? 80 : 79),
+    ],
+  };
+}
+
+export function finishTrace(
+  trace: GenerationTrace,
+  cache: Knowledge,
+  time: number,
+): GenerationTrace {
+  const { domain, focus, updatedAt, entries, sources } = cache;
+  return {
+    ...trace,
+    saved: { domain, focus, updatedAt },
+    log: [
+      {
+        time,
+        title: "已保存到本机",
+        detail: `${entries.length} 条术语 · ${sources.length} 个资料来源`,
+      },
+      ...trace.log.slice(0, 79),
     ],
   };
 }

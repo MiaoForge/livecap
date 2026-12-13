@@ -69,6 +69,7 @@ it("shows the plan, observed searches, deduplicated sites and sampled terms", ()
   expect(html).toContain("1 个来源网站");
   expect(html).toContain("6 次网页工具调用");
   expect(html).toContain("已提取 9 条");
+  expect(html).toContain("缓存一致性 · 4 个链接 · 9 条术语");
   expect(html).toContain("Cache · 缓存");
   expect(html).toContain("取消生成");
 });
@@ -90,6 +91,7 @@ it("bounds the log while keeping accumulated totals", () => {
   }
   expect(trace.log.length).toBeLessThan(101);
   expect(trace.terms).toBe(202);
+  expect(trace.byArea.get("IR")?.terms).toBe(202);
   expect(trace.log[0].time).toBe(101000);
 });
 

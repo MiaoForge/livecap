@@ -6604,3 +6604,49 @@ button.primary:active:not(:disabled) {
     display: none;
   }
 }
+
+.knowledge-summary {
+  padding: 16px 0;
+}
+
+.term-areas {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.term-areas button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #49573f;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.term-areas button[aria-pressed="true"] {
+  background: #526b3f;
+  color: white;
+}
+
+.term-area-label {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin-top: 3px;
+}
+
+.knowledge-toolbar,
+.knowledge-overview-name {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.knowledge-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
