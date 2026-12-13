@@ -5,6 +5,19 @@ Complete onboarding or configure a provider later under **Settings →
 Connection**. Livecap stores provider API keys in Windows Credential Manager,
 macOS Keychain, or a Secret Service keyring on Linux.
 
+## Choose text models
+
+Open **Settings → AI Models** to select GPT-6 Luna, GPT-6.1 Terra, or GPT-6.2
+Sol independently for OpenAI live translation, meeting notes and questions, and
+knowledge preparation. Existing installations default to Luna. These choices
+leave transcription and Soniox translation unchanged. Model access, latency, and
+pricing can vary. Select models before starting a session.
+
+Live translation keeps recent speech and the last confirmed translation in
+memory. When a glossary or learned term recurs, Livecap can send up to two
+relevant translation examples from the same session. This adds no separate model
+calls. Longer prompts can increase token costs.
+
 ## Start a session
 
 1. Choose **Subtitle** for live captions or **Meeting** for a replayable record.
@@ -44,6 +57,18 @@ Live summaries use your configured OpenAI key and are enabled by default for
 meetings (toggle under **Settings → Knowledge and Storage**). They update
 periodically as confirmed speech accumulates, and are finalized into archived
 notes when the meeting ends.
+
+## Follow-up questions
+
+Ask a question in a saved record and continue in the same panel. Each request
+sends the available source excerpts and conversation context to OpenAI. Long
+conversations and web research use automatic context compaction. A compressed
+conversation can lose details, so check important claims against the cited
+original speech.
+
+Closing the panel keeps the conversation in memory. **New conversation**, saving
+a transcript correction, or leaving the record clears it. Questions and answers
+are not saved in the local archive.
 
 ## Illustrated notes
 

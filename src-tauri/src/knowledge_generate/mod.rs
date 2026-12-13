@@ -6,7 +6,7 @@ use crate::knowledge::{
     KnowledgeCache, KnowledgeEntry, KnowledgeRequest, KnowledgeSource,
     KnowledgeUsage, MAX_KNOWLEDGE_SOURCES, validate_public_url,
 };
-use crate::openai_responses::{Target, TextModel};
+use crate::openai_responses::{self, Target, TextModel};
 use crate::usage::Tokens;
 use futures_util::{StreamExt, stream};
 use preset::{LLVM_CLANG_AREAS, llvm_clang_preset, restrict_llvm_sources};
@@ -413,7 +413,7 @@ fn research_payload(
         }).to_string(),
         "reasoning": {"effort": "medium"},
         "tools": [tool],
-        "context_management": crate::openai_responses::context_management(),
+        "context_management": openai_responses::context_management(),
         "tool_choice": "required",
         "include": ["web_search_call.action.sources"],
         "max_tool_calls": MAX_SEARCH_CALLS,
@@ -813,14 +813,24 @@ async fn research_area(
         payload["instructions"] =
             json!(format!("{READ_INSTRUCTIONS} {BRIEF_FORMAT}"));
         payload["max_tool_calls"] = json!(remaining_calls);
-        payload["input"] = json!({
+        let urls: Vec<_> = candidates.iter().map(|s| &s.url).collect();
+        let input = json!({
             "domain": request.domain,
             "focus": request.focus,
             "coverage_area": area,
-            "candidate_urls": candidates.iter().map(|source| &source.url).collect::<Vec<_>>(),
+            "candidate_urls": urls,
         })
-        .to_string()
-        .into();
+        .to_string();
+        // Keep the checkpoint local to this topic. Other areas and the
+        // structured extractor must not inherit the web tool conversation.
+        payload["input"] =
+            match openai_responses::latest_compaction(&responses[0]) {
+                Some(content) => json!([
+                    {"type":"compaction", "encrypted_content":content},
+                    {"role":"user", "content":input},
+                ]),
+                None => Value::String(input),
+            };
         let reading = call(client, target, auth, payload).await?;
         if !has_reading(&reading, llvm_only) {
             return Err(format!("{NO_READING}{FAILURE_NOTE}"));

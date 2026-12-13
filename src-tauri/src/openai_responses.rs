@@ -58,6 +58,17 @@ pub fn context_management() -> Value {
     serde_json::json!([{"type":"compaction", "compact_threshold":200_000}])
 }
 
+pub fn latest_compaction(body: &Value) -> Option<String> {
+    body["output"]
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|item| item["type"] == "compaction")?["encrypted_content"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
 pub struct HttpErrors {
     pub network: &'static str,
     pub unauthorized: &'static str,

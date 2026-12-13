@@ -185,17 +185,6 @@ fn question_payload(
     })
 }
 
-fn latest_compaction(body: &Value) -> Option<String> {
-    body["output"]
-        .as_array()?
-        .iter()
-        .rev()
-        .find(|item| item["type"] == "compaction")?["encrypted_content"]
-        .as_str()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-}
-
 pub async fn ask_question(
     target: Target<'_>,
     auth: HeaderValue,
@@ -219,7 +208,7 @@ pub async fn ask_question(
             }
             Answer {
                 answer: text,
-                compaction: latest_compaction(&body),
+                compaction: openai_responses::latest_compaction(&body),
             }
         })
     };
@@ -531,7 +520,7 @@ mod tests {
             {"type":"message"}
         ]});
         let history = History {
-            compaction: latest_compaction(&body),
+            compaction: openai_responses::latest_compaction(&body),
             turns: vec![Turn {
                 question: "Who?".into(),
                 answer: "Alex [S1]".into(),

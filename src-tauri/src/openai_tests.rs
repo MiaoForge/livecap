@@ -192,6 +192,11 @@ async fn local_realtime_to_luna_preserves_drafts_and_orders_final_turns() {
                 assert_eq!(input["target_language"], "zh");
                 assert_eq!(input["glossary"], json!(["Clang"]));
                 assert_eq!(input["preceding_context"], preceding);
+                if index == 2 {
+                    assert_eq!(input["last_translation"], "Clang 崩溃。");
+                } else {
+                    assert!(input["last_translation"].is_null());
+                }
                 assert!(input.get("audio").is_none());
                 if index == 2 {
                     assert_eq!(input["knowledge"], json!([{

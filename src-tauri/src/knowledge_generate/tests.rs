@@ -316,7 +316,9 @@ async fn truncated_research_reuses_complete_lines_without_another_search() {
 #[tokio::test]
 async fn truncated_research_reads_candidates_within_remaining_budget() {
     let mut first = truncated_research("AST | cut off");
-    first["output"].as_array_mut().unwrap().pop();
+    first["output"][2] = json!({
+        "type": "compaction", "encrypted_content": "this topic only"
+    });
     let (endpoint, mock) = mock_responses(vec![first, research()]);
     let (responses, brief, _, calls) = research_area(
         &Client::new(),
@@ -330,7 +332,9 @@ async fn truncated_research_reads_candidates_within_remaining_budget() {
     .unwrap();
     let requests = mock.join().unwrap();
     assert_eq!(requests[1]["max_tool_calls"], 2);
-    assert!(requests[1]["input"].as_str().unwrap().contains(DOCS));
+    let follow_up = &requests[1]["input"];
+    assert_eq!(follow_up[0]["encrypted_content"], "this topic only");
+    assert!(follow_up[1]["content"].as_str().unwrap().contains(DOCS));
     assert!(brief.contains("parsed program"));
     assert_eq!(calls, MAX_SEARCH_CALLS);
     assert_eq!(
