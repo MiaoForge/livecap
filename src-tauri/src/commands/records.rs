@@ -140,6 +140,7 @@ pub async fn ask_record(
     storage: State<'_, Storage>,
     id: i64,
     question: String,
+    history: Option<record_ai::History>,
     consent: bool,
 ) -> Result<record_ai::Answer, String> {
     require_record_consent(consent)?;
@@ -155,12 +156,13 @@ pub async fn ask_record(
         auth,
         input,
         question,
+        history.unwrap_or_default(),
     )
     .await;
     storage.save_record_analysis(id, None, usage)?;
     let _ = app.emit("records-updated", serde_json::json!({ "id": id }));
     let _ = app.emit("usage-updated", ());
-    result.map(|answer| record_ai::Answer { answer })
+    result
 }
 
 fn require_record_consent(consent: bool) -> Result<(), String> {

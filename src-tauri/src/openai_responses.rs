@@ -53,6 +53,11 @@ impl TextModel {
     }
 }
 
+// Trigger before the context window fills. This is not an output limit.
+pub fn context_management() -> Value {
+    serde_json::json!([{"type":"compaction", "compact_threshold":200_000}])
+}
+
 pub struct HttpErrors {
     pub network: &'static str,
     pub unauthorized: &'static str,

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  ArrowUpRight,
   AudioLines,
   Copy,
   Download,
@@ -9,9 +8,7 @@ import {
   Pause,
   Pencil,
   Play,
-  Sparkles,
   Trash2,
-  X,
 } from "lucide-react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "../../api/client";
@@ -27,6 +24,7 @@ import {
   recordTranscript,
 } from "../../domain/recordTranscript";
 import { RecordOverview, recordOverview, timelineText } from "./RecordOverview";
+import { RecordQuestions } from "./RecordQuestions";
 import { SearchText } from "./SearchText";
 import { RecordParagraphs } from "./RecordParagraph";
 import { PlaybackProgress } from "./PlaybackProgress";
@@ -85,13 +83,11 @@ export function RecordView({
     [playing, setPlaying] = useState(false),
     [position, setPosition] = useState(0),
     [rate, setRate] = useState(1),
-    [question, setQuestion] = useState(""),
-    [answer, setAnswer] = useState(""),
+    [chatRevision, setChatRevision] = useState(0),
     [working, setWorking] = useState(false),
     [editingTranscript, setEditingTranscript] = useState(false),
     [transcriptDraft, setTranscriptDraft] = useState("");
-  const [askOpen, setAskOpen] = useState(false),
-    [asking, setAsking] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   const askTrigger = useRef<HTMLButtonElement>(null);
   function closeQuestion() {
     setAskOpen(false);
@@ -116,25 +112,6 @@ export function RecordView({
       fail(reason);
     } finally {
       setWorking(false);
-    }
-  }
-  async function askQuestion() {
-    if (asking || !question.trim()) return;
-    setAsking(true);
-    try {
-      setAnswer(
-        (
-          await api<{ answer: string }>("ask_record", {
-            id: r.id,
-            question,
-            consent: true,
-          })
-        ).answer,
-      );
-    } catch (reason) {
-      fail(reason);
-    } finally {
-      setAsking(false);
     }
   }
   const audio = useRef<HTMLAudioElement>(null);
@@ -261,6 +238,8 @@ export function RecordView({
     pendingSave.current = pendingSave.current.then(async () => {
       try {
         onChange(await api<RecordDetail>("update_record", { id: r.id, patch }));
+        if ("transcriptText" in patch || "segmentEdits" in patch)
+          setChatRevision((revision) => revision + 1);
         return true;
       } catch (e) {
         fail(e);
@@ -924,66 +903,14 @@ export function RecordView({
           </>
         )}
       </div>
-      <div className="record-ask-float">
-        {askOpen && (
-          <section
-            className="record-ask-panel"
-            aria-label="问这条记录"
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !event.nativeEvent.isComposing)
-                closeQuestion();
-            }}
-          >
-            <header>
-              <h3>
-                <Sparkles size={16} /> 问这条记录
-              </h3>
-              <button
-                className="ghost"
-                aria-label="收起提问"
-                onClick={closeQuestion}
-              >
-                <X size={16} />
-              </button>
-            </header>
-            <div className="record-prompts">
-              {["提炼核心结论", "列出待办事项", "有哪些未解决的问题？"].map(
-                (prompt) => (
-                  <button key={prompt} onClick={() => setQuestion(prompt)}>
-                    {prompt}
-                  </button>
-                ),
-              )}
-            </div>
-            {answer && (
-              <div className="record-answer">
-                <NotesDocument text={answer} seek={seek} />
-              </div>
-            )}
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void askQuestion();
-              }}
-            >
-              <input
-                autoFocus
-                aria-label="问题"
-                placeholder="向 AI 提问关于这场会议的内容…"
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-              />
-              <button
-                className="primary"
-                aria-label="发送问题"
-                disabled={asking || !question.trim()}
-              >
-                {asking ? "查询中…" : <ArrowUpRight />}
-              </button>
-            </form>
-          </section>
-        )}
-      </div>
+      <RecordQuestions
+        key={r.id + ":" + chatRevision}
+        id={r.id}
+        open={askOpen}
+        close={closeQuestion}
+        seek={seek}
+        fail={fail}
+      />
       {segmentEdit && (
         <Dialog
           title="校对段落"

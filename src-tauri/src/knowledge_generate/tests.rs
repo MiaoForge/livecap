@@ -166,6 +166,7 @@ async fn plans_areas_then_retrieves_and_extracts_all_supported_terms() {
     }
     assert_eq!(search["reasoning"]["effort"], "medium");
     assert_eq!(search["store"], false);
+    assert_eq!(search["context_management"][0]["type"], "compaction");
     assert_eq!(search["tool_choice"], "required");
     assert_eq!(search["tools"][0]["type"], "web_search");
     assert_eq!(

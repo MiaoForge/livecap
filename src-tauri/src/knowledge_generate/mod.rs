@@ -413,6 +413,7 @@ fn research_payload(
         }).to_string(),
         "reasoning": {"effort": "medium"},
         "tools": [tool],
+        "context_management": crate::openai_responses::context_management(),
         "tool_choice": "required",
         "include": ["web_search_call.action.sources"],
         "max_tool_calls": MAX_SEARCH_CALLS,
