@@ -934,3 +934,68 @@ fn mixed_focus_keeps_non_llvm_sources_available() {
         serde_json::from_str(plan["input"].as_str().unwrap()).unwrap();
     assert_eq!(input["focus"], mixed.focus);
 }
+
+#[test]
+fn research_isolates_each_focus_and_keeps_its_selected_venue() {
+    let mut mixed = KnowledgeRequest {
+        domain: "科研".into(),
+        focus: "体系结构（ISCA）；软件工程（ICSE）".into(),
+        source_urls: vec![],
+    };
+    assert_eq!(
+        research_focus(&mixed, "体系结构：缓存层次"),
+        "体系结构（ISCA）"
+    );
+    mixed.domain = "编程".into();
+    mixed.focus = "AI Agent 工具调用；C++ 协程".into();
+    for (area, focus) in [
+        ("AI Agent 工具调用的参数传递", "AI Agent 工具调用"),
+        ("协程挂起机制", "协程挂起机制"),
+    ] {
+        let payload = research_payload(&mixed, false, area);
+        let input: Value =
+            serde_json::from_str(payload["input"].as_str().unwrap()).unwrap();
+        assert_eq!(input["focus"], focus);
+        assert_eq!(input["coverage_area"], area);
+    }
+}
+
+#[test]
+fn extraction_keeps_english_names_and_removes_redundant_aliases() {
+    let sources = research_sources(&research(), true);
+    let mut reversed = entry("翻译单元", DOCS);
+    reversed["translation"] = json!("translation unit");
+    reversed["example"] = json!("Each translation unit is compiled.");
+    reversed["aliases"] = json!(["translation unit", "TU", "tu", " ", "单元"]);
+    let mut unclear = entry("循环展开", DOCS);
+    unclear["translation"] = json!("循环展开");
+    unclear["aliases"] = json!(["loop unrolling", "unroll factor"]);
+    let items = extract_entries(
+        &extraction(json!([reversed, unclear, entry("TableGen", DOCS)])),
+        &sources,
+        true,
+        &areas(),
+    )
+    .unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].term, "translation unit");
+    assert_eq!(items[0].translation, "翻译单元");
+    assert_eq!(items[0].aliases, ["TU"]);
+    assert_eq!(items[1].term, "TableGen");
+}
+
+#[test]
+fn supplemental_entries_only_keep_sources_from_their_own_area() {
+    let area = AreaResearch {
+        area: "AST".into(),
+        source_urls: HashSet::from([DOCS.to_owned()]),
+    };
+    let mut item: KnowledgeEntry =
+        serde_json::from_value(entry("AST", OTHER_DOCS)).unwrap();
+    item.source_urls.push(DOCS.to_owned());
+    assert!(!area.supports(&item));
+    let kept = area.retain_sources(item).unwrap();
+    assert_eq!(kept.source_urls, [DOCS]);
+    let other = serde_json::from_value(entry("Sema", OTHER_DOCS)).unwrap();
+    assert!(area.retain_sources(other).is_none());
+}

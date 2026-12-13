@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     future::Future,
     sync::Mutex,
 };
@@ -502,11 +502,69 @@ fn hotword_key(term: &str) -> String {
         .collect()
 }
 
+fn has_han(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '㐀'..='䶿' | '一'..='鿿'))
+}
+
+pub(crate) fn english_name(text: &str) -> bool {
+    text.bytes().any(|c| c.is_ascii_alphabetic()) && !has_han(text)
+}
+
+impl KnowledgeEntry {
+    // Some older batches put the Chinese rendering in the term field.
+    // Only promote a spelling attested by the example, never guess between
+    // several possible expansions or replace an existing headword.
+    pub(crate) fn normalize_names(&mut self, occupied: &HashSet<String>) {
+        let mut seen = HashSet::new();
+        self.aliases.retain_mut(|alias| {
+            if alias.trim().len() != alias.len() {
+                *alias = alias.trim().to_owned();
+            }
+            valid_spoken_term(alias)
+                && !alias.eq_ignore_ascii_case(&self.term)
+                && seen.insert(alias.to_lowercase())
+        });
+        if has_han(&self.term) {
+            let example = self.example.to_lowercase();
+            let attested = |name: &str| {
+                english_name(name)
+                    && valid_spoken_term(name)
+                    && contains_term(&example, &name.to_lowercase())
+            };
+            let candidate = if attested(&self.translation) {
+                Some(&self.translation)
+            } else if self.term == self.translation {
+                let mut names = self.aliases.iter().filter(|a| english_name(a));
+                let first = names.next();
+                first.filter(|name| names.next().is_none() && attested(name))
+            } else {
+                None
+            };
+            if let Some(name) = candidate
+                && !occupied.contains(&name.to_lowercase())
+            {
+                let previous = std::mem::replace(&mut self.term, name.clone());
+                self.translation = previous;
+                self.aliases.retain(|a| !a.eq_ignore_ascii_case(&self.term));
+            }
+        }
+    }
+}
+
 impl KnowledgeCache {
     pub(crate) fn retain_spoken_terms(&mut self) {
         self.entries.retain(|entry| valid_spoken_term(&entry.term));
+        let mut occupied: HashSet<_> = self
+            .entries
+            .iter()
+            .map(|entry| entry.term.to_lowercase())
+            .collect();
         for entry in &mut self.entries {
-            entry.aliases.retain(|alias| valid_spoken_term(alias));
+            let had_han = has_han(&entry.term);
+            entry.normalize_names(&occupied);
+            if had_han {
+                occupied.insert(entry.term.to_lowercase());
+            }
         }
         if self.entries.is_empty() {
             self.enabled = false;
@@ -564,14 +622,26 @@ pub fn merge_asr_terms(
                 })
                 .sum::<usize>()
         };
+        // Prefer relevance, then take turns across equally relevant areas.
+        // Unclassified legacy entries keep their original order.
+        let mut positions = HashMap::new();
         let mut ranked: Vec<_> = cache
             .entries
             .iter()
             .filter(|entry| valid_spoken_term(&entry.term))
-            .map(|entry| (score(entry), entry))
+            .map(|entry| {
+                let score = score(entry);
+                let index = positions
+                    .entry((score, entry.coverage_area.as_str()))
+                    .or_insert(0usize);
+                let rank = *index;
+                *index += 1;
+                (score, rank, entry)
+            })
             .collect();
-        ranked.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-        let preferred = ranked.iter().flat_map(|(score, entry)| {
+        ranked
+            .sort_by_key(|(score, rank, _)| (std::cmp::Reverse(*score), *rank));
+        let preferred = ranked.iter().flat_map(|(score, _, entry)| {
             let acronym = (*score > 0)
                 .then(|| {
                     entry
@@ -584,7 +654,7 @@ pub fn merge_asr_terms(
         });
         merged.extend(
             preferred
-                .chain(ranked.iter().flat_map(|(_, entry)| &entry.aliases))
+                .chain(ranked.iter().flat_map(|(_, _, entry)| &entry.aliases))
                 .filter_map(|term| {
                     let term = term.trim();
                     (valid_spoken_term(term) && seen.insert(hotword_key(term)))
@@ -707,6 +777,30 @@ pub(crate) fn sample_cache(terms: &[&str]) -> KnowledgeCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_names_are_repaired_only_with_unambiguous_evidence() {
+        let mut cache =
+            sample_cache(&["原子内存序", "AST", "抽象语法树", "循环展开"]);
+        let entries = &mut cache.entries;
+        entries[0].aliases = vec!["atomic memory ordering".into()];
+        entries[0].example = "Check atomic memory ordering.".into();
+        entries[1].aliases = vec!["ast".into(), "AST".into()];
+        entries[2].aliases = vec!["AST".into()];
+        entries[2].example = "Dump the AST.".into();
+        entries[3].aliases =
+            vec!["loop unrolling".into(), "unroll factor".into()];
+        entries[3].example = "Change the unroll factor.".into();
+        cache.retain_spoken_terms();
+        cache.retain_spoken_terms();
+        cache.validate_generated().unwrap();
+        assert_eq!(cache.entries[0].term, "atomic memory ordering");
+        assert_eq!(cache.entries[0].translation, "原子内存序");
+        assert!(cache.entries[0].aliases.is_empty());
+        assert!(cache.entries[1].aliases.is_empty());
+        assert_eq!(cache.entries[2].term, "抽象语法树");
+        assert_eq!(cache.entries[3].term, "循环展开");
+    }
 
     #[test]
     fn multiple_libraries_share_keyword_budget_and_disabled_domains_are_excluded()
@@ -915,7 +1009,10 @@ mod tests {
         let manual = vec!["LLVM".to_owned()];
         let baseline = merge_asr_terms(&manual, Some(&cache), "");
         let selected = merge_asr_terms(&manual, Some(&cache), "Clang frontend");
-        assert!(!baseline.contains(&"Sema".into()));
+        assert_eq!(
+            &baseline[..5],
+            ["LLVM", "IR term 0", "Sema", "IR term 1", "QualType"]
+        );
         assert_eq!(&selected[..3], ["LLVM", "Sema", "QualType"]);
         assert_eq!(baseline.len(), selected.len());
     }
