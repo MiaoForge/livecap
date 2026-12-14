@@ -30,6 +30,7 @@ export function sessionConsent(
     tasks.length
       ? `将转写内容发送至 OpenAI 用于${tasks.join("、")}，可能额外计费。`
       : "",
+    archive ? "长会议会分段请求并合并结果。" : "",
   ].join("");
   return { notice, permissions: { microphone, live, archive, notes, learn } };
 }

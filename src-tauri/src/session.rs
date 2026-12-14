@@ -466,6 +466,26 @@ impl Sessions {
     }
 }
 
+// Keep the existing term-research budget while sampling the closing remarks.
+fn term_sample(text: String) -> String {
+    const LIMIT: usize = 28_000;
+    const WIDTH: usize = 3_499;
+    let len = text.chars().count();
+    if len <= LIMIT {
+        return text;
+    }
+    let mut chars = text.chars();
+    let mut cursor = 0;
+    let mut sample = String::new();
+    for index in 0..8 {
+        let start = (len - WIDTH) * index / 7;
+        sample.extend(chars.by_ref().skip(start - cursor).take(WIDTH));
+        sample.push('\n');
+        cursor = start + WIDTH;
+    }
+    sample
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finalize_archive(
     app: &AppHandle,
@@ -506,9 +526,8 @@ fn finalize_archive(
                     .flat_map(|token| {
                         token.text.chars().chain(std::iter::once(' '))
                     })
-                    .take(28_000)
                     .collect();
-                (!text.trim().is_empty()).then_some(text)
+                (!text.trim().is_empty()).then(|| term_sample(text))
             })
             .flatten();
         let has_text =
@@ -549,6 +568,7 @@ fn finalize_archive(
                         ""
                     };
                     let summary = RecordInsights {
+                        source_times: content.source_times,
                         title: content.title,
                         notes: Some(format!(
                             "{}\n\n> 会中自动摘要{}，可能尚未包含最后的发言。{}",
@@ -557,13 +577,9 @@ fn finalize_archive(
                         timeline: content.timeline,
                         diagram: content.diagram,
                     };
-                    if let Err(error) =
-                        app.state::<Storage>().save_live_record_summary(
-                            id,
-                            &summary,
-                            &content.source_times,
-                            target_language,
-                        )
+                    if let Err(error) = app
+                        .state::<Storage>()
+                        .save_live_record_summary(id, &summary, target_language)
                     {
                         *result = Err(error);
                     }
@@ -836,6 +852,14 @@ fn mark_listening(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn term_sampling_includes_opening_and_closing_within_budget() {
+        let sample = term_sample(format!("start{}end", "例".repeat(40_000)));
+        assert!(sample.starts_with("start"));
+        assert!(sample.trim_end().ends_with("end"));
+        assert!(sample.chars().count() <= 28_000);
+    }
 
     #[test]
     fn stopping_subtitles_drops_temporary_terms_even_on_close() {

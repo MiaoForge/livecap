@@ -86,8 +86,9 @@ snapshots to the independent overlay window (`CaptionWindow`, loaded via
     `generate_knowledge`, `cancel_knowledge`, `set_knowledge_enabled`,
     `remove_knowledge_entry`, `clear_knowledge`, `open_knowledge_source`
   - **Records & usage**: `list_records`, `get_record`, `update_record`,
-    `delete_record`, `read_record_audio`, `generate_record_notes`, `ask_record`,
-    `list_usage`, `list_knowledge_usage`, `storage_info`, `open_storage_folder`
+    `save_record_draft`, `recover_meetings`, `delete_record`,
+    `read_record_audio`, `generate_record_notes`, `ask_record`, `list_usage`,
+    `list_knowledge_usage`, `storage_info`, `open_storage_folder`
 - **Backend → Frontend events**: `session-status`, `transcript`, `audio-level`,
   `translation-warning`, `session-usage`, `session-terms`, `session-summary`,
   `records-updated`, `record-summary-status`, `meeting-close-pending`,
@@ -165,3 +166,24 @@ WAV into a blob.
 - **TLS**: [tls.rs](../src-tauri/src/tls.rs) installs rustls's `aws-lc-rs`
   crypto provider once at startup before any HTTP, WebSocket, or updater client
   is created.
+
+## Meeting recovery and analysis
+
+[Recovery](../src-tauri/src/storage/recovery.rs) reconciles locked meeting
+journals with SQLite on workspace startup and manual retry. Archival removes the
+pending marker in the same transaction as the record insert. Deletion queues the
+audio filename in the transaction that removes the record. Retrying removal of a
+missing file is safe.
+
+[Analysis state](../src-tauri/src/storage/analysis.rs) uses per-record file
+locks to distinguish active workers in other processes from interrupted work.
+Final results and completion state commit together. Drafts remain separate from
+saved transcripts. Paragraph corrections carry source times per nonempty line,
+which free-form rewrites invalidate.
+
+[Coverage](../src-tauri/src/record_ai/coverage.rs) divides long transcripts into
+bounded requests and recursively merges chronological timeline points. Each
+intermediate request records its usage before the next request. The final
+source-time map belongs to the inputs of the final request. Questions retain
+stable source IDs across retrievals and reject citations to sources outside the
+selected subset.

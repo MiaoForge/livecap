@@ -137,6 +137,7 @@ pub struct RecordDiagram {
 }
 
 pub struct RecordInsights {
+    pub source_times: Vec<Option<u64>>,
     pub title: String,
     pub notes: Option<String>,
     pub timeline: Vec<TimelinePoint>,

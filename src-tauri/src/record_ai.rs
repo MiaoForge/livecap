@@ -1,3 +1,4 @@
+mod coverage;
 use crate::{
     language::Language,
     openai_responses::{self, HttpErrors, Target},
@@ -8,6 +9,7 @@ use crate::{
     transcript::TranscriptToken,
     usage::Tokens,
 };
+pub use coverage::summarize;
 use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -31,6 +33,7 @@ struct Source {
     text: String,
 }
 
+#[derive(Default)]
 pub struct Input {
     sources: Vec<Source>,
     truncated: bool,
@@ -42,7 +45,7 @@ impl Input {
             sources: Vec::new(),
             truncated: false,
         };
-        let mut remaining = LIMIT;
+        let mut remaining = usize::MAX;
         if let Some(text) = record
             .transcript_text
             .as_ref()
@@ -198,6 +201,7 @@ pub async fn ask_question(
     question: &str,
     history: History,
 ) -> (Result<Answer, String>, Option<Tokens>) {
+    let input = input.for_question(question);
     let payload = question_payload(target, &input, question, history);
     let result = request(target.endpoint, &auth, &payload).await;
     let (body, error) = match result {
@@ -208,9 +212,11 @@ pub async fn ask_question(
     let result = if let Some(error) = error {
         Err(error)
     } else {
-        response_text(&body, input.sources.len()).map(|mut text| {
+        response_text(&body, &input).map(|mut text| {
             if input.truncated {
-                text.push_str("\n\n本次分析仅涵盖记录开头的部分内容。");
+                text.push_str(
+                    "\n\n长会议回答仅依据相关片段和分布在全程的抽样原文。",
+                );
             }
             Answer {
                 answer: text,
@@ -253,14 +259,11 @@ struct GeneratedDiagram {
     edges: Vec<DiagramEdge>,
 }
 
-pub async fn summarize(
-    target: Target<'_>,
-    auth: HeaderValue,
-    input: Input,
-    language: Language,
-    include_notes: bool,
-) -> (Result<RecordInsights, String>, Option<Tokens>) {
-    summarize_request(target, auth, input, language, include_notes, false).await
+enum SummaryKind {
+    Live,
+    Final,
+    Section,
+    Merge,
 }
 
 pub async fn summarize_live(
@@ -269,7 +272,8 @@ pub async fn summarize_live(
     input: Input,
     language: Language,
 ) -> (Result<RecordInsights, String>, Option<Tokens>) {
-    summarize_request(target, auth, input, language, true, true).await
+    summarize_request(target, auth, input, language, true, SummaryKind::Live)
+        .await
 }
 
 async fn summarize_request(
@@ -278,8 +282,26 @@ async fn summarize_request(
     input: Input,
     language: Language,
     include_notes: bool,
-    in_progress: bool,
+    kind: SummaryKind,
 ) -> (Result<RecordInsights, String>, Option<Tokens>) {
+    let in_progress = matches!(kind, SummaryKind::Live);
+    let guidance = match kind {
+        SummaryKind::Live => concat!(
+            "This meeting is ongoing. Merge earlier provisional points with ",
+            "new speech. Revise contradicted claims. Do not imply it ended."
+        ),
+        SummaryKind::Final => "Create the final archived meeting summary.",
+        SummaryKind::Section => concat!(
+            "Extract one to eight timestamp-linked timeline points from ",
+            "this section. Preserve decisions, open issues, actions, owners, ",
+            "deadlines, corrections and dissent. Include the closing remarks."
+        ),
+        SummaryKind::Merge => concat!(
+            "Merge chronological machine-produced excerpts. Consolidate ",
+            "duplicates, distinguish proposals from decisions, and preserve ",
+            "later corrections. Cite only the supplied excerpt IDs."
+        ),
+    };
     let payload = json!({
         "model": target.model,
         "reasoning": {"effort": target.model.fast_effort()},
@@ -291,7 +313,8 @@ async fn summarize_request(
             "sourceId from the supplied transcript, a short title, a concise ",
             "summary and up to three supporting bullets. Use as few points ",
             "as needed. When include_notes is true, write Markdown notes ",
-            "beginning with short core conclusions, then topic headings and ",
+            "beginning with conclusions, then separate decisions, action ",
+            "items with stated owners and deadlines, and open issues. Use ",
             "bullets. Use [S1]-style references in the relevant sections. ",
             "Otherwise return empty notes. Mention truncated coverage if ",
             "relevant. Do not invent decisions, owners, or deadlines. ",
@@ -310,7 +333,7 @@ async fn summarize_request(
         "input":json!({"target_language":language.name(),"include_notes":include_notes,
             "sources":input.sources,"truncated":input.truncated,
             "meeting_in_progress":in_progress,
-            "update_guidance": if in_progress { "This meeting is ongoing. Sources may include explicitly labeled earlier machine-summarized points followed by newly confirmed transcript. Merge them into a coherent provisional overview. Preserve supported earlier conclusions, revise them if new speech contradicts them, and distinguish proposals from decisions. Never imply the meeting is finished. Cite the supplied source IDs only." } else { "Create the final archived meeting summary." }
+            "update_guidance":guidance
         }).to_string(),
         "text":{"format":{"type":"json_schema","name":"meeting_insights","strict":true,"schema":{
             "type":"object","additionalProperties":false,"required":["title","notes","timeline","diagram"],
@@ -396,7 +419,7 @@ fn parse_summary(
         .collect::<Result<Vec<_>, String>>()?;
     let notes = if include_notes {
         let notes = generated.notes.trim();
-        check_references(notes, input.sources.len())?;
+        check_references(notes, input)?;
         Some(notes.into())
     } else {
         None
@@ -452,6 +475,7 @@ fn parse_summary(
             .then_some(RecordDiagram { nodes, edges })
     });
     Ok(RecordInsights {
+        source_times: input.source_times(),
         title,
         notes,
         timeline,
@@ -480,7 +504,7 @@ fn assistant_text(body: &Value) -> Result<String, String> {
     openai_responses::output_text(body).map_err(|_| FAILED.into())
 }
 
-fn response_text(body: &Value, sources: usize) -> Result<String, String> {
+fn response_text(body: &Value, sources: &Input) -> Result<String, String> {
     let text = assistant_text(body)?;
     let text = text.trim();
     if text != NO_EVIDENCE {
@@ -489,7 +513,7 @@ fn response_text(body: &Value, sources: usize) -> Result<String, String> {
     Ok(text.into())
 }
 
-fn check_references(text: &str, sources: usize) -> Result<(), String> {
+fn check_references(text: &str, sources: &Input) -> Result<(), String> {
     let mut cited = false;
     for part in text.split("[S").skip(1) {
         let Some((token, _)) = part.split_once(']') else {
@@ -499,10 +523,9 @@ fn check_references(text: &str, sources: usize) -> Result<(), String> {
         {
             continue;
         }
-        let valid = token
-            .parse::<usize>()
-            .ok()
-            .is_some_and(|id| (1..=sources).contains(&id));
+        let valid = token.parse::<usize>().ok().is_some_and(|id| {
+            sources.sources.binary_search_by_key(&id, |s| s.id).is_ok()
+        });
         if !valid {
             return Err(FAILED.into());
         }
@@ -660,22 +683,24 @@ mod tests {
 
     #[test]
     fn only_returns_answers_with_valid_source_references() {
+        let one =
+            Input::from_excerpts(&[("fact".into(), None)], false).unwrap();
         let response = |text| {
             json!({"status":"completed", "output":[{
                 "type":"message","role":"assistant","content":[{"type":"output_text","text":text}]
             }]})
         };
         assert_eq!(
-            response_text(&response("结论 [S1] 00:01"), 1).unwrap(),
+            response_text(&response("结论 [S1] 00:01"), &one).unwrap(),
             "结论 [S1] 00:01"
         );
         assert_eq!(
-            response_text(&response("使用 [SQL] 查询 [S1]"), 1).unwrap(),
+            response_text(&response("使用 [SQL] 查询 [S1]"), &one).unwrap(),
             "使用 [SQL] 查询 [S1]"
         );
-        assert!(response_text(&response("结论 [S2]"), 1).is_err());
-        assert!(response_text(&response("没有引用"), 1).is_err());
-        assert!(response_text(&response(NO_EVIDENCE), 1).is_ok());
+        assert!(response_text(&response("结论 [S2]"), &one).is_err());
+        assert!(response_text(&response("没有引用"), &one).is_err());
+        assert!(response_text(&response(NO_EVIDENCE), &one).is_ok());
     }
 
     #[test]

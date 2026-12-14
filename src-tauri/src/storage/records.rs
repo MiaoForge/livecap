@@ -312,7 +312,6 @@ impl Storage {
         &self,
         id: i64,
         summary: &RecordInsights,
-        source_times: &[Option<u64>],
         language: Language,
     ) -> Result<(), String> {
         let mut connection = self.connection()?;
@@ -331,13 +330,7 @@ impl Storage {
             .map_err(|_| STORAGE_ERROR)?;
         if updated != 0 {
             super::analysis::set_state(&transaction, id, "provisional")?;
-            write_record_insights(
-                &transaction,
-                id,
-                summary,
-                language,
-                source_times,
-            )?;
+            write_record_insights(&transaction, id, summary, language)?;
         }
         transaction.commit().map_err(|_| STORAGE_ERROR)?;
         Ok(())
@@ -387,7 +380,7 @@ impl Storage {
                 )
                 .map_err(|_| STORAGE_ERROR)?;
         }
-        if let Some((previous, next, language)) = accepted {
+        if let Some((_, next, language)) = accepted {
             super::analysis::set_state(
                 &transaction,
                 id,
@@ -397,10 +390,7 @@ impl Storage {
                     "timeline"
                 },
             )?;
-            let times = crate::record_ai::Input::from_record(previous)
-                .map(|input| input.source_times())
-                .unwrap_or_default();
-            write_record_insights(&transaction, id, next, language, &times)?;
+            write_record_insights(&transaction, id, next, language)?;
         }
         transaction.commit().map_err(|_| STORAGE_ERROR)?;
         if conflict {
@@ -555,11 +545,10 @@ fn write_record_insights(
     id: i64,
     next: &RecordInsights,
     language: Language,
-    source_times: &[Option<u64>],
 ) -> Result<(), String> {
     if next.notes.is_some() {
-        let data =
-            serde_json::to_string(source_times).map_err(|_| STORAGE_ERROR)?;
+        let data = serde_json::to_string(&next.source_times)
+            .map_err(|_| STORAGE_ERROR)?;
         connection
             .execute(
                 "INSERT INTO record_note_sources (record_id, data) VALUES (?1, ?2)

@@ -162,22 +162,41 @@ async fn analyze_record(
     let settings = storage.load_settings()?;
     let language = record.target_language.unwrap_or(settings.target_language);
     let auth = session::openai_authorization(app)?;
-    let (result, usage) = record_ai::summarize(
+    let (insights, usage) = record_ai::summarize(
         settings.analysis_model.target(),
         auth,
         input,
         language,
         include_notes,
+        |usage, done, total| {
+            let latest = storage.save_record_analysis(id, None, usage)?;
+            let _ = app.emit("usage-updated", ());
+            if total == 0 {
+                return Ok(());
+            }
+            if latest.notes != record.notes
+                || latest.transcript_text != record.transcript_text
+            {
+                return Err("原文或纪要已修改，已停止后续分段请求。".into());
+            }
+            let _ = app.emit(
+                "record-summary-status",
+                serde_json::json!({
+                    "id":id,"running":true,"done":done,"total":total
+                }),
+            );
+            Ok(())
+        },
     )
-    .await;
-    let generated = result
-        .as_ref()
-        .ok()
-        .map(|insights| (&record, insights, language));
-    let saved = storage.save_record_analysis(id, generated, usage)?;
+    .await?;
+    let saved = storage.save_record_analysis(
+        id,
+        Some((&record, &insights, language)),
+        usage,
+    )?;
     let _ = app.emit("records-updated", serde_json::json!({ "id": id }));
     let _ = app.emit("usage-updated", ());
-    result.map(|_| saved)
+    Ok(saved)
 }
 
 #[tauri::command]

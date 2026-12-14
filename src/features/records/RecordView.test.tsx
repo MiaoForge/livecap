@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { TranscriptFrame } from "../../domain/captions";
-import { RecordView } from "./RecordView";
+import { RecordView, type SummaryStatus } from "./RecordView";
 
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string, scheme: string) =>
@@ -14,7 +14,7 @@ function render(
   audioAvailable: boolean,
   transcriptEvents: TranscriptFrame[] = [],
   nativePlayback = false,
-  summaryStatus?: { running: boolean; error?: string },
+  summaryStatus?: SummaryStatus,
   draft?: { notes: string; transcriptText: string },
 ) {
   return renderToStaticMarkup(
@@ -113,4 +113,11 @@ it("reopens both unsaved drafts in their editors", () => {
   expect(html).toContain("未保存纪要</textarea>");
   expect(html).toContain("未保存原文</textarea>");
   expect(html).toContain("保存校对");
+});
+
+it("distinguishes section progress from the final merge", () => {
+  const progress = (done: number) =>
+    render(false, [], false, { running: true, done, total: 3 });
+  expect(progress(1)).toContain("已完成 1 / 3");
+  expect(progress(3)).toContain("正在合并各段要点");
 });

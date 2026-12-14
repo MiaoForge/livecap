@@ -43,7 +43,12 @@ import { NotesDocument } from "../../components/NotesDocument";
 import { ErrorNotice } from "../../components/Notifications";
 import { languageName } from "../settings/ProductSettings";
 
-export type SummaryStatus = { running: boolean; error?: string | null };
+export type SummaryStatus = {
+  running: boolean;
+  error?: string | null;
+  done?: number;
+  total?: number;
+};
 
 export function RecordView({
   record: r,
@@ -610,7 +615,13 @@ export function RecordView({
           </div>
           <div key={tab} className="native-document-scroll">
             {summarizing ? (
-              <p role="status">正在整理会议记录…</p>
+              <p role="status">
+                {summaryStatus?.total
+                  ? summaryStatus.done === summaryStatus.total
+                    ? "正在合并各段要点…"
+                    : `会议分段整理中，已完成 ${summaryStatus.done} / ${summaryStatus.total}`
+                  : "正在整理会议记录…"}
+              </p>
             ) : analysisMessage ? (
               <div>
                 <p role="status">{analysisMessage}</p>

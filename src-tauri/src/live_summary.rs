@@ -164,7 +164,6 @@ impl State {
         &mut self,
         batch: &Batch,
         result: Result<RecordInsights, String>,
-        source_times: Vec<Option<u64>>,
     ) {
         match result {
             Ok(insights) => {
@@ -182,7 +181,7 @@ impl State {
                     notes: insights.notes.unwrap_or_default(),
                     timeline: insights.timeline,
                     diagram: insights.diagram,
-                    source_times,
+                    source_times: insights.source_times,
                     covered_through_ms: batch.covered_through_ms,
                     truncated: batch.truncated,
                 });
@@ -282,9 +281,8 @@ impl LiveSummary {
             let Some(batch) = batch else { continue };
             self.emit();
             let input = Input::from_excerpts(&batch.excerpts, batch.truncated);
-            let (result, source_times) = match input {
+            let result = match input {
                 Ok(input) => {
-                    let times = input.source_times();
                     let (result, usage) = record_ai::summarize_live(
                         target,
                         auth.clone(),
@@ -293,12 +291,12 @@ impl LiveSummary {
                     )
                     .await;
                     account(usage);
-                    (result, times)
+                    result
                 }
-                Err(error) => (Err(error), Vec::new()),
+                Err(error) => Err(error),
             };
             if let Ok(mut state) = self.state.lock() {
-                state.complete(&batch, result, source_times);
+                state.complete(&batch, result);
             }
             self.emit();
         }
@@ -333,6 +331,7 @@ mod tests {
 
     fn insights(label: &str) -> RecordInsights {
         RecordInsights {
+            source_times: Vec::new(),
             title: label.into(),
             notes: Some(format!("{label} [S1]")),
             timeline: vec![TimelinePoint {
@@ -395,7 +394,7 @@ mod tests {
             "meeting",
             3000,
         ));
-        state.complete(&first, Ok(insights("First point")), vec![Some(1000)]);
+        state.complete(&first, Ok(insights("First point")));
         assert_eq!(state.view.revision, 1);
         assert_eq!(state.pending.len(), 1);
         let next = state.begin(now + UPDATE_INTERVAL).unwrap();
@@ -403,11 +402,7 @@ mod tests {
         assert!(next.excerpts[0].0.contains("Earlier machine-summarized"));
         assert!(next.excerpts[0].0.contains("First point"));
         assert!(next.excerpts[1].0.starts_with("New."));
-        state.complete(
-            &next,
-            Ok(insights("Combined")),
-            vec![Some(1000), Some(3000)],
-        );
+        state.complete(&next, Ok(insights("Combined")));
         assert!(state.pending.is_empty());
         assert!(state.begin(now + UPDATE_INTERVAL * 10).is_none());
     }
@@ -425,7 +420,7 @@ mod tests {
         ));
         let now = state.last_attempt + UPDATE_INTERVAL;
         let first = state.begin(now).unwrap();
-        state.complete(&first, Ok(insights("Keep this")), vec![Some(1000)]);
+        state.complete(&first, Ok(insights("Keep this")));
         state.observe(&event(
             &"More ".repeat(30),
             true,
@@ -435,7 +430,7 @@ mod tests {
         ));
         let next_time = now + UPDATE_INTERVAL;
         let next = state.begin(next_time).unwrap();
-        state.complete(&next, Err("rate limited".into()), Vec::new());
+        state.complete(&next, Err("rate limited".into()));
         assert_eq!(state.view.phase, "error");
         assert_eq!(state.view.content.as_ref().unwrap().title, "Keep this");
         assert!(!state.pending.is_empty());

@@ -286,6 +286,7 @@ fn records_round_trip_with_legacy_compatibility_and_analysis_usage() {
                 Some((
                     &old,
                     &RecordInsights {
+                        source_times: Vec::new(),
                         diagram: None,
                         title: "AI title".into(),
                         notes: Some("AI".into()),
@@ -347,6 +348,7 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
         serde_json::to_value(storage.get_record(id).unwrap().summary.usage)
             .unwrap();
     let insights = RecordInsights {
+        source_times: vec![Some(12_000)],
         title: "In-progress summary".into(),
         notes: Some("Point [S1]".into()),
         timeline: vec![crate::records::TimelinePoint {
@@ -366,7 +368,7 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
         }),
     };
     storage
-        .save_live_record_summary(id, &insights, &[Some(12_000)], Language::Zh)
+        .save_live_record_summary(id, &insights, Language::Zh)
         .unwrap();
     let saved = storage.get_record(id).unwrap();
     assert_eq!(saved.notes, "Point [S1]");
@@ -394,7 +396,7 @@ fn live_summary_archives_its_own_citation_times_without_charging_again() {
         )
         .unwrap();
     storage
-        .save_live_record_summary(id, &insights, &[Some(1000)], Language::Zh)
+        .save_live_record_summary(id, &insights, Language::Zh)
         .unwrap();
     assert_eq!(storage.get_record(id).unwrap().notes, "Manual correction");
 }
@@ -430,6 +432,7 @@ fn generated_summary_persists_timeline_without_overwriting_a_new_title() {
             Some((
                 &original,
                 &RecordInsights {
+                    source_times: vec![Some(42)],
                     diagram: None,
                     title: "自動タイトル".into(),
                     notes: Some("要点".into()),
@@ -448,6 +451,7 @@ fn generated_summary_persists_timeline_without_overwriting_a_new_title() {
     assert_eq!(result.summary.title, "手動タイトル");
     assert_eq!(result.notes, "要点");
     assert_eq!(result.timeline[0].start_ms, Some(42));
+    assert_eq!(result.note_sources, [Some(42)]);
     assert!(result.target_language == Some(Language::Ja));
     assert!(storage.load_settings().unwrap().auto_generate_meeting_notes);
 }

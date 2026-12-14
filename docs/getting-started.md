@@ -69,10 +69,33 @@ meetings (toggle under **Settings → Knowledge and Storage**). They update
 periodically as confirmed speech accumulates, and are finalized into archived
 notes when the meeting ends.
 
+## Editing and analyzing records
+
+Notes and full-transcript corrections are saved to a local draft after a brief
+pause in typing. Wait for **草稿已保存** before quitting. Leaving the record
+lets you keep a draft, save the changes, or continue editing. Use **Ctrl+S** or
+**Cmd+S** to commit pending edits. AI analysis uses only saved text. For
+time-linked citations, correct individual paragraphs. A free-form rewrite
+removes the link between the corrected text and audio positions.
+
+The records list distinguishes provisional live summaries, completed notes,
+timeline-only results, and interrupted or failed analysis. After a transcript
+correction, previous results may be out of date. Open the record to regenerate
+notes and the timeline. Restarting Livecap does not automatically resubmit an
+interrupted analysis. Manual retries start over and may incur new charges.
+
+Long meetings require multiple OpenAI requests. Livecap processes sections in
+order, then combines their time-linked points. Progress appears in the record.
+Section summaries can omit details, so check the original audio. If a section
+fails, earlier requests can still incur charges. Automatic term research samples
+across long transcripts, including the closing remarks.
+
 ## Follow-up questions
 
 Ask a question in a saved record and continue in the same panel. Each request
-sends the available source excerpts and conversation context to OpenAI. Long
+sends the available source excerpts and conversation context to OpenAI. For long
+meetings, Livecap selects keyword matches, nearby speech and samples from the
+entire meeting. The answer indicates when only excerpts were used. Long
 conversations and web research use automatic context compaction. A compressed
 conversation can lose details, so check important claims against the cited
 original speech.
@@ -151,3 +174,9 @@ Livecap to recover available audio and confirmed text as a partial record.
 Recovery runs locally and skips meetings still open in another instance. Draft
 text, the latest incomplete writes, usage estimates, and AI notes may be
 missing. Subtitle sessions do not create recovery files.
+
+Startup reports recovered meetings and outstanding file errors. Under **Settings
+→ Knowledge and Storage**, choose **重新检查** to retry recovery and pending
+audio deletions. Deleting a record removes its database entry before clearing
+the audio file. If the file is busy, close the player and retry cleanup. The
+recording can remain on disk until cleanup succeeds.
