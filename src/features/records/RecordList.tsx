@@ -1,3 +1,4 @@
+import { analysisLabels } from "../../api/client";
 import { useMemo } from "react";
 import {
   AudioLines,
@@ -152,6 +153,10 @@ export function RecordList({
                     {recordDate(r.createdAt)} ·{" "}
                     {r.durationMs > 0 && durationClock(r.durationMs) + " · "}
                     {r.audioAvailable ? "含录音" : "文字记录"}
+                    {" · "}
+                    {r.analysisState
+                      ? analysisLabels[r.analysisState]
+                      : "未整理"}
                   </small>
                 </span>
                 <ChevronRight className="document-arrow" size={16} />

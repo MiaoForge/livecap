@@ -118,11 +118,13 @@ impl Storage {
         let mut query = connection
             .prepare(
                 "SELECT id, title, created_at, duration_ms,
-                        audio_file IS NOT NULL, error IS NOT NULL
+                        audio_file IS NOT NULL, error IS NOT NULL,
+                        (SELECT state FROM record_analysis WHERE record_id=records.id)
                  FROM records
                  UNION ALL
                  SELECT -t.id, COALESCE(e.title, '已保存字幕'),
-                        t.created_at, 0, 0, 0
+                        t.created_at, 0, 0, 0,
+                        (SELECT state FROM record_analysis WHERE record_id=-t.id)
                  FROM transcripts t
                  LEFT JOIN legacy_record_edits e ON e.id = t.id
                  ORDER BY created_at DESC, id DESC",
@@ -136,6 +138,7 @@ impl Storage {
                     created_at: row.get(2)?,
                     duration_ms: row.get::<_, i64>(3)?.max(0) as u64,
                     audio_available: row.get(4)?,
+                    analysis_state: row.get(6)?,
                     status: if row.get(5)? {
                         RecordStatus::Partial
                     } else {
@@ -199,6 +202,11 @@ impl Storage {
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
         if patch.transcript_text.is_some() {
             let previous = read_record(&transaction, id)?;
+            transaction.execute(
+                "UPDATE record_analysis SET state='stale'
+                 WHERE record_id=?1 AND state IN ('complete','timeline','provisional')",
+                [id]
+            ).map_err(|_|STORAGE_ERROR)?;
             // A later free-form rewrite invalidates the paragraph mapping.
             transaction
                 .execute(
@@ -322,6 +330,7 @@ impl Storage {
             )
             .map_err(|_| STORAGE_ERROR)?;
         if updated != 0 {
+            super::analysis::set_state(&transaction, id, "provisional")?;
             write_record_insights(
                 &transaction,
                 id,
@@ -379,6 +388,15 @@ impl Storage {
                 .map_err(|_| STORAGE_ERROR)?;
         }
         if let Some((previous, next, language)) = accepted {
+            super::analysis::set_state(
+                &transaction,
+                id,
+                if next.notes.is_some() {
+                    "complete"
+                } else {
+                    "timeline"
+                },
+            )?;
             let times = crate::record_ai::Input::from_record(previous)
                 .map(|input| input.source_times())
                 .unwrap_or_default();
@@ -418,6 +436,7 @@ impl Storage {
             "record_segment_edits",
             "record_transcript_times",
             "record_drafts",
+            "record_analysis",
         ] {
             transaction
                 .execute(
@@ -508,6 +527,7 @@ impl Storage {
             "record_segment_edits",
             "record_transcript_times",
             "record_drafts",
+            "record_analysis",
             "record_insights",
             "record_note_sources",
             "record_diagrams",
@@ -590,6 +610,7 @@ fn read_record(
                 |row| {
                     Ok(RecordDetail {
                         draft: None,
+                        analysis_state:None,
                         transcript_times: Vec::new(),
                         summary: legacy_summary(row)?,
                         notes: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
@@ -614,6 +635,7 @@ fn read_record(
                 |row| {
                     Ok(RecordDetail {
                         draft: None,
+                        analysis_state:None,
                         transcript_times: Vec::new(),
                         summary: record_summary(row)?,
                         notes: row.get(8)?,
@@ -632,6 +654,14 @@ fn read_record(
     };
     let mut record =
         record.map_err(|_| STORAGE_ERROR)?.ok_or("记录不存在。")?;
+    record.analysis_state = connection
+        .query_row(
+            "SELECT state FROM record_analysis WHERE record_id=?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| STORAGE_ERROR)?;
     record.transcript_times = connection
         .query_row(
             "SELECT data FROM record_transcript_times WHERE record_id=?1",

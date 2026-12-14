@@ -83,6 +83,9 @@ impl Storage {
 
     pub fn recover_meetings(&self, directory: &Path) -> RecoveryReport {
         let mut report = RecoveryReport::default();
+        if self.recover_analysis(directory).is_err() {
+            report.failed += 1;
+        }
         match self.pending_deletions() {
             Ok(names) => {
                 for name in names {

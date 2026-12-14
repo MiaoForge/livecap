@@ -106,7 +106,19 @@ export function RecordView({
   useEffect(() => {
     if (!titleFocused.current) setTitle(r.title);
   }, [r.title]);
-  const summarizing = working || summaryStatus?.running;
+  const summarizing =
+    working || (summaryStatus?.running ?? r.analysisState === "running");
+  const analysisMessage =
+    summaryStatus?.error ||
+    (r.analysisState === "interrupted"
+      ? "上次整理意外中断。重新生成可能再次计费。"
+      : r.analysisState === "failed"
+        ? "上次整理失败，已保留原有内容。"
+        : r.analysisState === "stale"
+          ? "原文已校对，原有分析可能已过时。"
+          : r.analysisState === "provisional"
+            ? "当前仅有会中摘要，可整理完整会议。"
+            : null);
   async function generateNotes() {
     setWorking(true);
     try {
@@ -599,12 +611,12 @@ export function RecordView({
           <div key={tab} className="native-document-scroll">
             {summarizing ? (
               <p role="status">正在整理会议记录…</p>
-            ) : summaryStatus?.error ? (
+            ) : analysisMessage ? (
               <div>
-                <p role="alert">{summaryStatus.error}</p>
+                <p role="status">{analysisMessage}</p>
                 <button
                   className="ghost small"
-                  disabled={editing || !transcript.trim()}
+                  disabled={editing || editingTranscript || !transcript.trim()}
                   onClick={() => void generateNotes()}
                 >
                   用 OpenAI 重新生成纪要与时间线

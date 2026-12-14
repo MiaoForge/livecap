@@ -55,6 +55,7 @@ impl RecordStatus {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordListItem {
+    pub analysis_state: Option<String>,
     pub id: i64,
     pub title: String,
     pub created_at: String,
@@ -84,6 +85,7 @@ pub struct RecordDetail {
     pub summary: RecordSummary,
     #[serde(default)]
     pub draft: Option<RecordDraft>,
+    pub analysis_state: Option<String>,
     pub notes: String,
     #[serde(default)]
     pub target_language: Option<Language>,

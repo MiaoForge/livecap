@@ -11,6 +11,7 @@ it("distinguishes an empty archive from a title search with no hits", () => {
       {
         id: 1,
         title: "LLVM 评审",
+        analysisState: "interrupted" as const,
         createdAt: "2026-01-01T10:00:00Z",
         durationMs: 5000,
         status: "complete",
@@ -26,6 +27,7 @@ it("distinguishes an empty archive from a title search with no hits", () => {
       />,
     );
   expect(render(" llvm ")).toContain("LLVM 评审");
+  expect(render(" llvm ")).toContain("整理中断");
   expect(render("absent")).toContain("清除搜索");
   expect(render("absent")).not.toContain("还没有会议记录");
   expect(

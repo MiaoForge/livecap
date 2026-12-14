@@ -111,7 +111,7 @@ export function Workspace() {
           message || "检查完成，没有待处理的会议。",
           failed || deletions ? "warning" : "info",
         );
-      if (recovered) archive.invalidate();
+      archive.invalidate();
     } catch (error) {
       setRecovery(formatError(error));
       fail(error);
@@ -250,6 +250,7 @@ export function Workspace() {
         "record-summary-status",
         (event) => {
           const { id, ...summary } = event.payload;
+          archive.invalidate();
           setSummaryStatus((current) => ({ ...current, [id]: summary }));
         },
       ),

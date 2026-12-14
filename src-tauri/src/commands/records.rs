@@ -132,11 +132,16 @@ pub async fn summarize_record(
     id: i64,
     include_notes: bool,
 ) -> Result<RecordDetail, String> {
+    let _lock =
+        storage.begin_analysis(&app.state::<RecordingsDirectory>().0, id)?;
     let _ = app.emit(
         "record-summary-status",
         serde_json::json!({"id":id,"running":true}),
     );
     let outcome = analyze_record(app, storage, id, include_notes).await;
+    if outcome.is_err() {
+        let _ = storage.fail_analysis(id);
+    }
     let _ = app.emit(
         "record-summary-status",
         serde_json::json!({

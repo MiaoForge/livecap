@@ -1,3 +1,4 @@
+mod analysis;
 mod knowledge;
 mod records;
 mod recovery;
@@ -110,6 +111,10 @@ impl Storage {
             CREATE TABLE IF NOT EXISTS record_note_sources (
                 record_id INTEGER PRIMARY KEY,
                 data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS record_analysis (
+                record_id INTEGER PRIMARY KEY,
+                state TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS record_drafts (
                 record_id INTEGER PRIMARY KEY,

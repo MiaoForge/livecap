@@ -43,7 +43,17 @@ export type Usage = {
   analysis_usd?: number | null;
   incomplete: boolean;
 };
+export const analysisLabels = {
+  running: "整理中",
+  interrupted: "整理中断",
+  failed: "整理失败",
+  provisional: "会中摘要",
+  complete: "已整理",
+  timeline: "时间线已生成",
+  stale: "原文已更新",
+} as const;
 export type RecordSummary = {
+  analysisState?: keyof typeof analysisLabels | null;
   id: number;
   title: string;
   createdAt: string;
