@@ -58,21 +58,19 @@ impl AudioFeed {
         generation: Option<u64>,
         record: impl FnOnce(&[u8]) -> Result<(), &'static str>,
     ) -> Result<bool, &'static str> {
-        let sender = {
-            let state = self.0.lock().map_err(|_| "无法读取录音状态。")?;
-            if state.sender.is_closed() {
-                return Ok(false);
-            }
-            if state.paused
-                || generation
-                    .is_some_and(|generation| generation != state.generation)
-            {
-                return Ok(true);
-            }
-            state.sender.clone()
-        };
+        let state = self.0.lock().map_err(|_| "无法读取录音状态。")?;
+        if state.sender.is_closed() {
+            return Ok(false);
+        }
+        if state.paused
+            || generation
+                .is_some_and(|generation| generation != state.generation)
+        {
+            return Ok(true);
+        }
+        // Keep the pause boundary behind this packet even on a slow write.
         record(packet)?;
-        match sender.try_send(Packet::Pcm(packet.to_vec())) {
+        match state.sender.try_send(Packet::Pcm(packet.to_vec())) {
             Ok(()) => Ok(true),
             Err(mpsc::error::TrySendError::Closed(_)) => Ok(false),
             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -121,6 +119,36 @@ mod tests {
         drop(feed);
         assert_eq!(rx.try_recv().unwrap(), Packet::Paused);
         assert!(rx.blocking_recv().is_none());
+    }
+
+    #[test]
+    fn pause_cannot_overtake_a_recording_write() {
+        let (tx, mut rx) = mpsc::channel(2);
+        let feed = AudioFeed::new(tx);
+        std::thread::scope(|scope| {
+            let (writing, started) = std::sync::mpsc::channel();
+            let (done, paused) = std::sync::mpsc::channel();
+            let shared = &feed;
+            scope.spawn(move || {
+                started.recv().unwrap();
+                shared.set_paused(true).unwrap();
+                done.send(()).unwrap();
+            });
+            feed.forward(&[1, 2], None, |_| {
+                writing.send(()).unwrap();
+                assert_eq!(
+                    paused.recv_timeout(std::time::Duration::from_millis(30)),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                );
+                Ok(())
+            })
+            .unwrap();
+            paused
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+        });
+        assert_eq!(rx.try_recv(), Ok(Packet::Pcm(vec![1, 2])));
+        assert_eq!(rx.try_recv(), Ok(Packet::Paused));
     }
 
     #[test]

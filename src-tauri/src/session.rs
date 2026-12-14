@@ -248,6 +248,7 @@ impl Sessions {
         };
         let (stop, stopped) = oneshot::channel();
         let capture_stop = Arc::new(AtomicBool::new(false));
+        // Up to 30 seconds of 20 ms mixer frames during reconnection.
         let (sender, packets) = mpsc::channel(1500);
         let audio = Arc::new(AudioFeed::new(sender));
         slot.active = Some(Active {
@@ -1001,6 +1002,81 @@ fn mark_listening(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn local_disconnect_preserves_pause_and_queued_audio() {
+        timeout(Duration::from_secs(5), interrupted_stream())
+            .await
+            .expect("local reconnect timed out");
+    }
+
+    async fn interrupted_stream() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::{accept_async, tungstenite::Message};
+        let listener =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for value in [1, 2] {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut socket = accept_async(tcp).await.unwrap();
+                assert!(socket.next().await.unwrap().unwrap().is_text());
+                assert_eq!(
+                    socket.next().await.unwrap().unwrap(),
+                    Message::Binary(vec![value; 640].into())
+                );
+                if value == 2 {
+                    let frame = serde_json::json!({
+                        "finished":true,
+                        "tokens":[{"text":"ok","is_final":true,"start_ms":0}]
+                    });
+                    socket
+                        .send(Message::Text(frame.to_string().into()))
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let (_stop, mut stopped) = oneshot::channel();
+        let (tx, mut packets) = mpsc::channel(6);
+        let feed = AudioFeed::new(tx);
+        let open = async |stop: &mut oneshot::Receiver<()>| {
+            soniox::Connection::open(
+                &endpoint,
+                &Settings::default(),
+                authorization("local-test").unwrap(),
+                "s".into(),
+                stop,
+            )
+            .await
+        };
+        let mut first = open(&mut stopped).await.unwrap().unwrap();
+        feed.forward(&[1; 640], None, |_| Ok(())).unwrap();
+        let result = first.stream(&mut packets, &mut stopped, |_| {}).await;
+        assert!(can_retry(&result, &stopped, 0));
+        feed.set_paused(true).unwrap();
+        feed.forward(&[9; 640], None, |_| panic!("paused")).unwrap();
+        feed.set_paused(false).unwrap();
+        feed.forward(&[2; 640], None, |_| Ok(())).unwrap();
+        let mut next = reconnect(&mut stopped, &mut 0, |_| {}, open)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut timestamp = None;
+        next.stream(&mut packets, &mut stopped, |mut event| {
+            shift_times(
+                &mut event,
+                first.position * 1000 / u64::from(soniox::SAMPLE_RATE),
+            );
+            if let StreamEvent::Transcript(frame) = event {
+                timestamp = frame.tokens[0].start_ms;
+            }
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(timestamp, Some(20));
+    }
 
     #[tokio::test]
     async fn transient_open_failure_can_recover() {
