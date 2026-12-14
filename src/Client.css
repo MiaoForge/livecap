@@ -795,18 +795,11 @@ dialog .dialog-actions {
 @media (max-width: 760px) {
   .sidebar {
     position: static;
-    width: auto;
-    padding: 16px 20px;
+    width: 100%;
+    flex-wrap: wrap;
     flex-direction: row;
     align-items: center;
-    gap: 20px;
     border-bottom: 1px solid var(--line);
-    border-right: 0;
-  }
-
-  .brand {
-    font-size: 23px;
-    padding: 0;
   }
 
   .workspace,
@@ -841,10 +834,7 @@ dialog .dialog-actions {
 
   .shell {
     margin: 0;
-  }
-
-  main {
-    padding: 30px 22px;
+    min-height: 0;
   }
 
   .domains {
@@ -884,16 +874,6 @@ dialog .dialog-actions {
 }
 
 @media (max-width: 480px) {
-  .sidebar {
-    gap: 10px;
-    padding: 16px;
-  }
-
-  .brand {
-    font-size: 20px;
-    gap: 6px;
-  }
-
   .brand-icon {
     gap: 2px;
   }
@@ -905,10 +885,6 @@ dialog .dialog-actions {
   .sidebar > nav a {
     padding: 7px 5px;
     font-size: 12px;
-  }
-
-  main {
-    padding: 29px 19px;
   }
 
   .domains {
@@ -1167,14 +1143,6 @@ h1 {
 @media (max-width: 760px) {
   .sidebar nav a {
     font-size: 12px;
-  }
-
-  .sidebar {
-    padding: 14px 20px;
-  }
-
-  main {
-    padding: 27px 22px;
   }
 
   .domain small {
@@ -4571,6 +4539,7 @@ body.caption-surface #root {
 }
 
 .native-record-main {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -4582,6 +4551,32 @@ body.caption-surface #root {
   flex: 1;
   height: auto;
   min-height: 0;
+}
+
+@container (max-width: 620px) {
+  .native-record-heading {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .native-record-heading > div {
+    flex-basis: calc(100% - 110px);
+  }
+
+  .native-record-columns:not(.document-only) {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    gap: 12px;
+  }
+
+  .native-record-columns:not(.document-only) > section {
+    flex: 0 0 max(360px, 72%);
+  }
+
+  .record-splitter {
+    display: none;
+  }
 }
 
 .record-ask-float {
@@ -5025,17 +5020,8 @@ button.record-delete:hover {
 }
 
 @media (max-width: 760px) {
-  .sidebar {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-
   .sidebar > nav {
     flex-wrap: wrap;
-  }
-
-  .sidebar > nav a {
-    min-height: 44px;
   }
 
   .shell {
@@ -5056,10 +5042,6 @@ button.record-delete:hover {
 
   .settings-subnav button {
     min-height: 44px;
-  }
-
-  .native-mode-picker {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .native-start,
@@ -6050,6 +6032,58 @@ nav a.active {
   box-shadow: 0 0 0 3px rgba(78, 140, 87, 0.16);
 }
 
+@media (max-width: 760px) {
+  .sidebar {
+    flex: none;
+    gap: 12px;
+    padding: 8px 16px;
+    border-right: 0;
+  }
+
+  .sidebar .brand,
+  .sidebar-status {
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
+
+  .sidebar-status {
+    flex: none;
+  }
+
+  .sidebar > nav a {
+    min-height: 38px;
+  }
+
+  main {
+    padding: 20px;
+  }
+
+  #root:has(> .sidebar) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  .shell.usage-shell,
+  .shell:has(> .native-record-main) {
+    height: auto;
+    flex: 1 1 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .sidebar-status span,
+  .sidebar .brand-name {
+    display: none;
+  }
+
+  .sidebar > nav {
+    flex: 1;
+    justify-content: space-evenly;
+  }
+}
+
 /* Primary Buttons */
 button.primary {
   background: var(--ink-forest);
@@ -6257,6 +6291,62 @@ button.primary:active:not(:disabled) {
 
 .native-start > small:empty {
   display: none;
+}
+
+@media (max-width: 900px) {
+  .home-hero-head {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .home-hero-head h1 {
+    font-size: 24px;
+  }
+
+  .native-mode-picker {
+    gap: 12px;
+  }
+
+  .native-mode-picker > button {
+    padding: 14px 16px;
+    gap: 6px;
+  }
+
+  .mode-card-top {
+    margin-bottom: 2px;
+  }
+
+  .native-start:has(#session-action-help) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 18px;
+  }
+
+  .launch-topic-input {
+    min-width: 0;
+  }
+
+  #session-action-help {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .native-start:has(#session-action-help) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .launch-topic-input,
+  .launch-hint {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .launch-mode-pill {
+    justify-self: start;
+  }
 }
 
 .home-recent {
@@ -6725,7 +6815,6 @@ button.primary:active:not(:disabled) {
 
 @media (max-width: 780px) {
   .onboarding-welcome-grid,
-  .native-mode-picker,
   .provider-grid,
   .onboarding-modes {
     grid-template-columns: 1fr;

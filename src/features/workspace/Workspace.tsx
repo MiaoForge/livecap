@@ -407,11 +407,15 @@ export function Workspace() {
   );
   const providerLabel = settings.provider === "openai" ? "OpenAI" : "Soniox";
   const providerConnected = Boolean(keys[settings.provider]);
+  const connectionLabel = providerConnected
+    ? `${providerLabel} 已连接`
+    : "未连接服务";
   return (
     <>
       <aside className="sidebar">
         <a
           className="brand"
+          aria-label="Livecap 首页"
           href="#home"
           onClick={(event) => {
             event.preventDefault();
@@ -424,7 +428,7 @@ export function Workspace() {
             <i />
             <i />
           </span>
-          Livecap
+          <span className="brand-name">Livecap</span>
         </a>
         <WorkspaceNavigation
           page={page}
@@ -433,11 +437,9 @@ export function Workspace() {
           recordCount={records.length}
           onNavigate={nav}
         />
-        <div className="sidebar-status">
+        <div className="sidebar-status" title={connectionLabel}>
           <i className={providerConnected ? "connected" : ""} />
-          <span>
-            {providerConnected ? `${providerLabel} 已连接` : "未连接服务"}
-          </span>
+          <span>{connectionLabel}</span>
         </div>
       </aside>
       <div className={page === "usage" ? "shell usage-shell" : "shell"}>
