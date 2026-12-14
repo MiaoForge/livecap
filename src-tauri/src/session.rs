@@ -18,7 +18,6 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    path::PathBuf,
     sync::{
         Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
@@ -79,7 +78,6 @@ struct RunConfig {
 }
 
 struct Archive {
-    directory: Option<PathBuf>,
     recorder: Option<Arc<Recorder>>,
     meter: Meter,
     audio: Option<AudioArtifact>,
@@ -200,6 +198,22 @@ impl Sessions {
             return Err("当前已有转写会话。".into());
         }
         let created_at = app.state::<Storage>().record_timestamp()?;
+        let recorder = if mode == SessionMode::Meeting {
+            let rate = match settings.provider {
+                Provider::Openai => openai::SAMPLE_RATE,
+                Provider::Soniox => soniox::SAMPLE_RATE,
+            };
+            let journal = app.state::<Storage>().begin_meeting(
+                &app.state::<RecordingsDirectory>().0,
+                &created_at,
+                settings.provider,
+                settings.target_language,
+                rate,
+            )?;
+            Some(Arc::new(Recorder::new(journal)))
+        } else {
+            None
+        };
         let (stop, stopped) = oneshot::channel();
         let capture_stop = Arc::new(AtomicBool::new(false));
         let (sender, packets) = mpsc::channel(32);
@@ -245,10 +259,7 @@ impl Sessions {
             };
             let can_summarize = openai_auth.is_some();
             let mut archive = Archive {
-                directory: (mode == SessionMode::Meeting)
-                    .then(|| app.state::<RecordingsDirectory>().0.clone()),
-                recorder: (mode == SessionMode::Meeting)
-                    .then(|| Arc::new(Recorder::default())),
+                recorder,
                 meter: Meter::new(app.clone(), provider, &terms.session_id),
                 audio: None,
                 summary: None,
@@ -434,9 +445,21 @@ fn finalize_archive(
     result: &mut Result<(), String>,
 ) -> (Option<i64>, Option<String>) {
     if let Some(recorder) = archive.recorder {
+        let journal = &recorder.journal;
         let (events, translation_error) = recorder.take();
         if archive.audio.is_none() && events.is_empty() && result.is_ok() {
+            *result = app.state::<Storage>().discard_empty(journal);
             return (None, None);
+        }
+        // Keep the journal if finalizing a nonempty WAV failed.
+        if archive.audio.is_none() && result.is_err() {
+            let path = app
+                .state::<RecordingsDirectory>()
+                .0
+                .join(format!("{}.wav", journal.id));
+            if path.exists() {
+                return (None, None);
+            }
         }
         let transcript = collect_transcript
             .then(|| {
@@ -465,8 +488,12 @@ fn finalize_archive(
             error: result.as_ref().err().cloned().or(translation_error),
             events,
         };
-        match app.state::<Storage>().save_record(record) {
+        match app
+            .state::<Storage>()
+            .archive_record(record, Some(journal.id))
+        {
             Ok(id) => {
+                journal.remove();
                 if let Some(content) =
                     archive.summary.as_ref().and_then(LiveSummary::content)
                 {
@@ -620,11 +647,15 @@ async fn run(
     };
     let capture_guard = StopCapture(capture_stop.clone());
     let (ready, ready_rx) = oneshot::channel();
-    let directory = archive.directory.clone();
+    let recording = archive
+        .recorder
+        .as_ref()
+        .map(|r| (app.state::<RecordingsDirectory>().0.clone(), r.journal.id));
     let capture = tauri::async_runtime::spawn_blocking(move || {
-        let mut writer = directory
-            .as_deref()
-            .map(|directory| WavWriter::create(directory, sample_rate))
+        let mut writer = recording
+            .map(|(directory, id)| {
+                WavWriter::start(&directory, sample_rate, id)
+            })
             .transpose()?;
         let outcome = audio::capture(
             sample_rate,

@@ -1,5 +1,6 @@
 mod knowledge;
 mod records;
+mod recovery;
 mod settings;
 mod usage;
 
@@ -55,6 +56,13 @@ impl Storage {
                 domain TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 usage TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS pending_meetings (
+                id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                language TEXT NOT NULL,
+                rate INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS records (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -54,8 +54,10 @@ pub fn run() {
             app.manage(Credentials::with_fallback(
                 directory.join("credentials.json"),
             ));
+            let storage = Storage::open(&directory.join("livecap.sqlite3"))?;
+            storage.recover_meetings(&recordings);
             app.manage(RecordingsDirectory(recordings));
-            app.manage(Storage::open(&directory.join("livecap.sqlite3"))?);
+            app.manage(storage);
             Ok(())
         })
         .on_window_event(|window, event| match (window.label(), event) {

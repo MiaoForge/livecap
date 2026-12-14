@@ -131,3 +131,12 @@ folder:
   [macOS setup](macos.md))
 - **Linux**: `$XDG_DATA_HOME/com.chenmiaoi.livecap/` (defaults to
   `~/.local/share/com.chenmiaoi.livecap/`)
+
+## Interrupted meetings
+
+During a meeting, Livecap writes confirmed transcript events to a temporary
+local journal alongside the WAV recording. After an unexpected exit, reopen
+Livecap to recover available audio and confirmed text as a partial record.
+Recovery runs locally and skips meetings still open in another instance. Draft
+text, the latest incomplete writes, usage estimates, and AI notes may be
+missing. Subtitle sessions do not create recovery files.

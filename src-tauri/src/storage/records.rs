@@ -31,7 +31,16 @@ impl Storage {
             .map_err(|_| STORAGE_ERROR.into())
     }
 
+    #[cfg(test)]
     pub fn save_record(&self, record: NewRecord) -> Result<i64, String> {
+        self.archive_record(record, None)
+    }
+
+    pub fn archive_record(
+        &self,
+        record: NewRecord,
+        pending: Option<uuid::Uuid>,
+    ) -> Result<i64, String> {
         let title = record
             .events
             .iter()
@@ -87,6 +96,17 @@ impl Storage {
                 params![id, language],
             )
             .map_err(|_| STORAGE_ERROR)?;
+        if let Some(id) = pending
+            && transaction
+                .execute(
+                    "DELETE FROM pending_meetings WHERE id = ?1",
+                    [id.to_string()],
+                )
+                .map_err(|_| STORAGE_ERROR)?
+                != 1
+        {
+            return Err(STORAGE_ERROR.into());
+        }
         transaction.commit().map_err(|_| STORAGE_ERROR)?;
         Ok(id)
     }

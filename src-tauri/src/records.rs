@@ -206,12 +206,23 @@ pub struct NewRecord {
     pub events: Vec<TranscriptEvent>,
 }
 
-#[derive(Default)]
-pub struct Recorder(Mutex<(Vec<TranscriptEvent>, Option<String>)>);
+pub struct Recorder {
+    state: Mutex<(Vec<TranscriptEvent>, Option<String>)>,
+    pub journal: Journal,
+}
 
 impl Recorder {
+    pub fn new(journal: Journal) -> Self {
+        Self {
+            journal,
+            state: Mutex::default(),
+        }
+    }
+
     pub fn observe(&self, event: &StreamEvent) {
-        let Ok(mut state) = self.0.lock() else { return };
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
         match event {
             StreamEvent::Transcript(event) => {
                 let tokens: Vec<_> = event
@@ -221,11 +232,17 @@ impl Recorder {
                     .cloned()
                     .collect();
                 if !tokens.is_empty() {
-                    state.0.push(TranscriptEvent {
+                    let frame = TranscriptEvent {
                         session_id: event.session_id.clone(),
                         tokens,
                         finished: event.finished,
-                    });
+                    };
+                    if self.journal.append(&frame).is_err() {
+                        state.1.get_or_insert_with(|| {
+                            "会议恢复数据写入失败，请检查磁盘空间。".into()
+                        });
+                    }
+                    state.0.push(frame);
                 }
             }
             StreamEvent::TranslationWarning(warning) => {
@@ -236,7 +253,7 @@ impl Recorder {
     }
 
     pub fn take(&self) -> (Vec<TranscriptEvent>, Option<String>) {
-        self.0
+        self.state
             .lock()
             .map(|mut state| std::mem::take(&mut *state))
             .unwrap_or_default()
@@ -313,8 +330,17 @@ pub struct WavWriter {
 }
 
 impl WavWriter {
+    #[cfg(test)]
     pub fn create(directory: &Path, rate: u32) -> Result<Self, &'static str> {
-        let path = directory.join(format!("{}.wav", Uuid::new_v4()));
+        Self::start(directory, rate, Uuid::new_v4())
+    }
+
+    pub fn start(
+        directory: &Path,
+        rate: u32,
+        id: Uuid,
+    ) -> Result<Self, &'static str> {
+        let path = directory.join(format!("{id}.wav"));
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -331,6 +357,34 @@ impl WavWriter {
             return Err(AUDIO_ERROR);
         }
         Ok(writer)
+    }
+
+    // A crash can leave the initial zero-length header and a torn sample.
+    pub fn recover(
+        directory: &Path,
+        id: Uuid,
+        rate: u32,
+    ) -> Result<Option<AudioArtifact>, &'static str> {
+        let path = directory.join(format!("{id}.wav"));
+        let file = match OpenOptions::new().write(true).open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(None);
+            }
+            Err(_) => return Err(AUDIO_ERROR),
+        };
+        let len = file.metadata().map_err(|_| AUDIO_ERROR)?.len();
+        let bytes = u32::try_from(len.saturating_sub(WAV_HEADER) & !1)
+            .ok()
+            .filter(|n| *n <= u32::MAX - 36)
+            .ok_or(AUDIO_ERROR)?;
+        Self {
+            file,
+            path,
+            rate,
+            bytes,
+        }
+        .finish()
     }
 
     pub fn append(&mut self, pcm: &[u8]) -> Result<(), &'static str> {
@@ -357,8 +411,6 @@ impl WavWriter {
             .and_then(|()| self.write_header())
             .and_then(|()| self.file.sync_all());
         if result.is_err() {
-            drop(self.file);
-            let _ = std::fs::remove_file(&self.path);
             return Err(AUDIO_ERROR);
         }
         let file_name = self
@@ -436,6 +488,34 @@ pub fn read_audio_range(
     Ok(bytes)
 }
 
+pub struct Journal {
+    pub id: Uuid,
+    file: File,
+    path: PathBuf,
+}
+
+impl Journal {
+    pub fn create(directory: &Path) -> std::io::Result<Self> {
+        let id = Uuid::new_v4();
+        let path = directory.join(format!("{id}.pending"));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&path)?;
+        file.try_lock()?;
+        Ok(Self { id, file, path })
+    }
+
+    fn append(&self, frame: &TranscriptEvent) -> std::io::Result<()> {
+        let mut line = serde_json::to_vec(frame)?;
+        line.push(b'\n');
+        (&self.file).write_all(&line)
+    }
+
+    pub fn remove(&self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,7 +617,8 @@ mod tests {
 
     #[test]
     fn archives_confirmed_tokens_including_late_final_translation() {
-        let recorder = Recorder::default();
+        let recorder =
+            Recorder::new(Journal::create(&std::env::temp_dir()).unwrap());
         let event = |text: &str, is_final: bool| {
             StreamEvent::Transcript(
                 serde_json::from_value(serde_json::json!({
@@ -553,6 +634,7 @@ mod tests {
         recorder
             .observe(&StreamEvent::TranslationWarning("some failure".into()));
         let (events, error) = recorder.take();
+        recorder.journal.remove();
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].tokens[0].text, "final source");
         assert_eq!(events[1].tokens[0].text, "final translation");
