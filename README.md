@@ -40,10 +40,15 @@ notifications. Meetings also capture the default microphone unless you turn off
 
 ## Get Livecap
 
-Windows x64 installers and macOS Apple Silicon disk images are built by the
-release workflow and distributed through
-[GitHub Releases](https://github.com/MiaoForge/livecap/releases). Open
-**Settings → General** to check for updates in a release build.
+[GitHub Releases](https://github.com/MiaoForge/livecap/releases) provides
+Windows x64 installers, macOS Apple Silicon disk images, and Linux x86_64
+AppImage and Arch packages. Windows and macOS users can check for updates under
+**Settings → General**.
+
+On Arch Linux or CachyOS, follow the
+[signed repository setup](https://github.com/MiaoForge/arch-repo#installation)
+once, then use `sudo pacman -Syu livecap`. For a standalone AppImage, mark the
+download executable and launch it. Download new AppImages manually.
 
 ### Quick start
 

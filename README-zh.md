@@ -28,9 +28,13 @@ Service 保存密钥。所选服务会收到当前播放设备的声音，包括
 
 ## 获取 Livecap
 
-发布流程构建 Windows x64 安装包和 macOS Apple Silicon 磁盘映像，通过
-[GitHub Releases](https://github.com/MiaoForge/livecap/releases)
-分发。发布版可在「设置 → 通用」检查更新。
+[GitHub Releases](https://github.com/MiaoForge/livecap/releases) 提供 Windows
+x64 安装包、macOS Apple Silicon 磁盘映像，以及 Linux
+x86_64 的 AppImage 和 Arch 安装包。Windows 和 macOS 可在「设置 → 通用」检查更新。
+
+Arch
+Linux 和 CachyOS 用户可先[配置签名仓库](https://github.com/MiaoForge/arch-repo#installation)，再执行
+`sudo pacman -Syu livecap`。之后可随系统更新。使用 AppImage 时，给下载的文件添加执行权限后即可启动，新版本需手动下载。
 
 ### 快速开始
 

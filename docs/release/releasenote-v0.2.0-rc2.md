@@ -29,6 +29,8 @@ follow knowledge research, check sources, and review the resulting glossary.
 
 ## Availability
 
-Windows x64 and Apple Silicon packages are published in sequence. The macOS
-build is ad-hoc signed and may require approval in Privacy & Security. Linux
-users can build from source.
+Download the Windows x64 installer, Apple Silicon disk image, or Linux x86_64
+AppImage or Arch package below. The ad-hoc signed macOS build may require
+approval in Privacy & Security. Arch Linux and CachyOS users can also
+[enable the signed repository](https://github.com/MiaoForge/arch-repo#installation)
+for updates.

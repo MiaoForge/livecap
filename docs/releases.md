@@ -19,22 +19,22 @@ Generate the key with `npm run tauri -- signer generate`.
 
 ## Build and publication
 
-Windows x64 and macOS Apple Silicon build in parallel. Each job restores the
-main branch's Rust cache, uses Thin LTO for release compilation, and stages
-signed assets. Debug dependencies in the cache may still need recompilation for
-the release profile.
+Windows x64, macOS Apple Silicon and Linux x86_64 build in parallel. Each
+compiler job restores the main branch's Rust cache, uses Thin LTO for release
+compilation, and stages its assets. Debug dependencies in the cache may still
+need recompilation for the release profile.
 
 If a push to `main` triggered CI for the exact tagged commit, packaging can
 overlap with that run. Publication requires that run to succeed. If it failed or
 was canceled, rerun CI for that commit before retrying publication. When no
-matching run exists, both packaging jobs run `npm run check` and the macOS job
+matching run exists, Windows and macOS run `npm run check` and the macOS job
 also runs the PCM conversion test.
 
 A single publisher creates the release with the Windows NSIS installer, macOS
-disk image, updater archive, both updater signatures, and one manifest. A failed
-build blocks both platforms. Rerun failed jobs to retry. If the release already
-exists, the publisher reuses its manifest so the signatures match its assets.
-Only the publisher has write access to repository contents.
+disk image, updater archive, both updater signatures, Linux packages and one
+manifest. A failed build blocks all platforms. Rerun failed jobs to retry. If
+the release already exists, the publisher reuses its manifest so the signatures
+match its assets. Only the publisher has write access to repository contents.
 
 ## Update feed
 
@@ -74,6 +74,22 @@ Apple code signing. See
 
 ## Linux builds
 
-Linux is currently built from source rather than published as a prebuilt release
-artifact in `.github/workflows/release.yml`. See
-[Linux development setup](development.md#linux).
+The reusable Linux workflow builds Livecap on Ubuntu 24.04 and extracts the
+AppImage to check its entry point. An Arch container checks the same binary's
+dynamic dependencies and runs `makepkg` as an unprivileged user. The Arch
+version for `v0.2.0-rc2` is `0.2.0rc2-1`, which sorts before `0.2.0-1`. The
+manual Linux workflow builds artifacts for an existing tag without modifying the
+release. See [Linux development](development.md#linux) for local prerequisites.
+
+The
+[MiaoForge Arch repository](https://github.com/MiaoForge/arch-repo#installation)
+checks GitHub Releases hourly. It signs and distributes the initial `v0.2.0-rc2`
+package and subsequent stable versions. Verify this fingerprint before trusting
+the repository key:
+
+```text
+ECE0 1F29 02D4 1DD0 841D  76BC 0516 0BD5 9EA8 2E7D
+```
+
+Use pacman for repository updates. Standalone AppImages are updated manually.
+The Windows and macOS updater manifest does not advertise Linux builds.
