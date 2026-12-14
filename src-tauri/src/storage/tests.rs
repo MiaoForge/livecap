@@ -903,3 +903,33 @@ fn archive_includes_older_titles_without_loading_record_bodies() {
     assert_eq!(rows[205].id, -1);
     assert_eq!(rows[205].title, "已保存字幕");
 }
+
+#[test]
+fn drafts_are_local_and_cleared_only_for_saved_fields() {
+    use crate::records::RecordDraft;
+    let storage =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    let id = -storage.save_transcript("original").unwrap();
+    let draft = || RecordDraft {
+        notes: Some("draft".into()),
+        transcript_text: Some("unsaved".into()),
+    };
+    storage.save_draft(id, draft()).unwrap();
+    let record = storage.get_record(id).unwrap();
+    assert!(record.notes.is_empty() && record.transcript_text.is_none());
+    assert_eq!(record.draft.unwrap().notes.as_deref(), Some("draft"));
+    let saved = storage
+        .update_record(
+            id,
+            RecordPatch {
+                notes: Some("saved".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let remaining = saved.draft.unwrap();
+    assert!(remaining.notes.is_none());
+    assert_eq!(remaining.transcript_text.as_deref(), Some("unsaved"));
+    storage.delete_record(id, &std::env::temp_dir()).unwrap();
+    assert!(storage.save_draft(id, draft()).is_err());
+}

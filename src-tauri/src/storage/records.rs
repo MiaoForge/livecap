@@ -2,8 +2,8 @@ use super::{STORAGE_ERROR, Storage, json_column};
 use crate::{
     language::Language,
     records::{
-        NewRecord, RecordDetail, RecordInsights, RecordListItem, RecordPatch,
-        RecordStatus, RecordSummary,
+        NewRecord, RecordDetail, RecordDraft, RecordInsights, RecordListItem,
+        RecordPatch, RecordStatus, RecordSummary,
     },
     transcript::Provider,
     usage::{Snapshot, Tokens},
@@ -153,6 +153,41 @@ impl Storage {
         read_record(&connection, id)
     }
 
+    pub fn save_draft(
+        &self,
+        id: i64,
+        draft: RecordDraft,
+    ) -> Result<(), String> {
+        if draft.notes.as_ref().is_some_and(|s| s.len() > 1024 * 1024)
+            || draft
+                .transcript_text
+                .as_ref()
+                .is_some_and(|s| s.len() > 4 * 1024 * 1024)
+        {
+            return Err("草稿超过可保存的长度。".into());
+        }
+        let connection = self.connection()?;
+        if draft.notes.is_none() && draft.transcript_text.is_none() {
+            connection
+                .execute("DELETE FROM record_drafts WHERE record_id=?1", [id])
+                .map_err(|_| STORAGE_ERROR)?;
+        } else {
+            let written = connection
+                .execute(
+                    "INSERT OR REPLACE INTO record_drafts
+                 SELECT ?1,?2,?3 WHERE
+                 EXISTS (SELECT 1 FROM records WHERE id=?1) OR
+                 EXISTS (SELECT 1 FROM transcripts WHERE id=-?1)",
+                    params![id, draft.notes, draft.transcript_text],
+                )
+                .map_err(|_| STORAGE_ERROR)?;
+            if written == 0 {
+                return Err("记录不存在。".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn update_record(
         &self,
         id: i64,
@@ -202,6 +237,21 @@ impl Storage {
             if changed == 0 {
                 return Err("记录不存在。".into());
             }
+        }
+        if patch.notes.is_some() || patch.transcript_text.is_some() {
+            transaction
+                .execute(
+                    "UPDATE record_drafts SET
+                 notes=CASE WHEN ?2 THEN NULL ELSE notes END,
+                 transcript=CASE WHEN ?3 THEN NULL ELSE transcript END
+                 WHERE record_id=?1",
+                    params![
+                        id,
+                        patch.notes.is_some(),
+                        patch.transcript_text.is_some()
+                    ],
+                )
+                .map_err(|_| STORAGE_ERROR)?;
         }
         if let Some(edits) = patch.segment_edits {
             let data =
@@ -349,6 +399,7 @@ impl Storage {
             "record_note_sources",
             "record_diagrams",
             "record_segment_edits",
+            "record_drafts",
         ] {
             transaction
                 .execute(
@@ -437,6 +488,7 @@ impl Storage {
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
         for table in [
             "record_segment_edits",
+            "record_drafts",
             "record_insights",
             "record_note_sources",
             "record_diagrams",
@@ -518,6 +570,7 @@ fn read_record(
                 [legacy_id],
                 |row| {
                     Ok(RecordDetail {
+                        draft: None,
                         summary: legacy_summary(row)?,
                         notes: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                         transcript_text: row.get(6)?,
@@ -540,6 +593,7 @@ fn read_record(
                 [id],
                 |row| {
                     Ok(RecordDetail {
+                        draft: None,
                         summary: record_summary(row)?,
                         notes: row.get(8)?,
                         transcript_text: row.get(9)?,
@@ -557,6 +611,20 @@ fn read_record(
     };
     let mut record =
         record.map_err(|_| STORAGE_ERROR)?.ok_or("记录不存在。")?;
+    record.draft = connection
+        .query_row(
+            "SELECT notes,transcript FROM record_drafts WHERE record_id=?1
+         AND (notes IS NOT NULL OR transcript IS NOT NULL)",
+            [id],
+            |row| {
+                Ok(RecordDraft {
+                    notes: row.get(0)?,
+                    transcript_text: row.get(1)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|_| STORAGE_ERROR)?;
     record.segment_edits = connection
         .query_row(
             "SELECT data FROM record_segment_edits WHERE record_id = ?1",

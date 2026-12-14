@@ -111,6 +111,7 @@ pub fn run() {
             commands::records::storage_info,
             commands::records::open_storage_folder,
             commands::records::get_record,
+            commands::records::save_record_draft,
             commands::records::update_record,
             commands::records::read_record_audio,
             #[cfg(target_os = "linux")]

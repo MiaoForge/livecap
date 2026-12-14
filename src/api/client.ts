@@ -66,7 +66,12 @@ export type TimelinePoint = {
   summary: string;
   details: string[];
 };
+export type RecordDraft = {
+  notes?: string | null;
+  transcriptText?: string | null;
+};
 export type RecordDetail = RecordSummary & {
+  draft?: RecordDraft | null;
   provider: Provider | null;
   error: string | null;
   usage: Usage | null;

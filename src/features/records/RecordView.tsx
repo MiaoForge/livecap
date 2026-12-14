@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "../../api/client";
+import { useRecordDraft, type LeaveRecord } from "./useRecordDraft";
 import type { RecordDetail } from "../../api/client";
 import { replayCaptionFrames } from "../../domain/captions";
 import {
@@ -51,8 +52,10 @@ export function RecordView({
   onChange,
   fail,
   summaryStatus,
+  leaveGuard,
 }: {
   record: RecordDetail;
+  leaveGuard?: React.Ref<LeaveRecord>;
   nativePlayback: boolean;
   summaryStatus?: SummaryStatus;
   onBack: () => void;
@@ -72,8 +75,8 @@ export function RecordView({
   const [tab, setTab] = useState("minutes"),
     [language, setLanguage] = useState<RecordLanguage>("original"),
     [search, setSearch] = useState(""),
-    [notes, setNotes] = useState(r.notes || ""),
-    [editing, setEditing] = useState(false),
+    [notes, setNotes] = useState(r.draft?.notes ?? r.notes),
+    [editing, setEditing] = useState(r.draft?.notes != null),
     [savingNotes, setSavingNotes] = useState(false),
     [savingText, setSavingText] = useState(false),
     [title, setTitle] = useState(r.title),
@@ -85,8 +88,12 @@ export function RecordView({
     [rate, setRate] = useState(1),
     [chatRevision, setChatRevision] = useState(0),
     [working, setWorking] = useState(false),
-    [editingTranscript, setEditingTranscript] = useState(false),
-    [transcriptDraft, setTranscriptDraft] = useState("");
+    [editingTranscript, setEditingTranscript] = useState(
+      r.draft?.transcriptText != null,
+    ),
+    [transcriptDraft, setTranscriptDraft] = useState(
+      r.draft?.transcriptText ?? "",
+    );
   const [askOpen, setAskOpen] = useState(false);
   const askTrigger = useRef<HTMLButtonElement>(null);
   function closeQuestion() {
@@ -248,6 +255,29 @@ export function RecordView({
     });
     return pendingSave.current;
   }
+  const draft = useRecordDraft(
+    r.id,
+    editing && notes !== r.notes ? notes : undefined,
+    editingTranscript && transcriptDraft !== transcript
+      ? transcriptDraft
+      : undefined,
+    leaveGuard,
+    async (patch) => {
+      const ok = await save({
+        ...(patch.notes != null && { notes: patch.notes }),
+        ...(patch.transcriptText != null && {
+          transcriptText: patch.transcriptText,
+        }),
+      });
+      if (ok) {
+        if (patch.notes != null) setEditing(false);
+        if (patch.transcriptText != null) setEditingTranscript(false);
+      }
+      return ok;
+    },
+    fail,
+    savingNotes || savingText || !!segmentEdit,
+  );
   const seek = useCallback(
     (ms: number, play = false) => {
       if (!r.audioAvailable) return;
@@ -359,6 +389,29 @@ export function RecordView({
   }
   return (
     <div className="native-record">
+      {draft.leave && (
+        <Dialog title="保存修改后离开？" close={draft.cancel}>
+          <p>保留草稿后，下次打开这条记录可以继续编辑。</p>
+          <div className="dialog-actions">
+            <button disabled={draft.writing} onClick={draft.cancel}>
+              继续编辑
+            </button>
+            <button
+              disabled={draft.writing}
+              onClick={() => void draft.commit(true)}
+            >
+              保留草稿
+            </button>
+            <button
+              className="primary"
+              disabled={draft.writing}
+              onClick={() => void draft.commit()}
+            >
+              保存并离开
+            </button>
+          </div>
+        </Dialog>
+      )}
       {audioUrl && (
         <audio
           ref={audio}
@@ -443,6 +496,7 @@ export function RecordView({
           <small>
             {date(r.createdAt)} · {durationClock(r.durationMs)} ·{" "}
             {r.provider || "本地记录"}
+            {draft.saved && " · 草稿已保存"}
             {r.targetLanguage ? " · " + languageName(r.targetLanguage) : ""}
           </small>
         </div>
@@ -613,14 +667,15 @@ export function RecordView({
                   aria-label="纪要内容"
                   rows={20}
                   value={notes}
-                  disabled={savingNotes}
+                  disabled={savingNotes || draft.writing}
                   onChange={(e) => setNotes(e.target.value)}
                 />
                 <button
                   className="primary"
-                  disabled={savingNotes}
+                  disabled={savingNotes || draft.writing}
                   onClick={async () => {
                     setSavingNotes(true);
+                    await draft.persist();
                     if (await save({ notes })) setEditing(false);
                     setSavingNotes(false);
                   }}
@@ -629,7 +684,7 @@ export function RecordView({
                 </button>
                 <button
                   className="ghost"
-                  disabled={savingNotes}
+                  disabled={savingNotes || draft.writing}
                   onClick={() => setEditing(false)}
                 >
                   取消
@@ -851,7 +906,7 @@ export function RecordView({
                     )}
                     <textarea
                       aria-label="校对文本"
-                      disabled={savingText}
+                      disabled={savingText || draft.writing}
                       rows={18}
                       value={transcriptDraft}
                       onChange={(e) => setTranscriptDraft(e.target.value)}
@@ -859,11 +914,13 @@ export function RecordView({
                     <button
                       disabled={
                         savingText ||
+                        draft.writing ||
                         !transcriptDraft.trim() ||
                         transcriptDraft === transcript
                       }
                       onClick={async () => {
                         setSavingText(true);
+                        await draft.persist();
                         if (await save({ transcriptText: transcriptDraft })) {
                           setEditingTranscript(false);
                           setSearch("");
@@ -874,7 +931,7 @@ export function RecordView({
                       {savingText ? "保存中…" : "保存校对"}
                     </button>
                     <button
-                      disabled={savingText}
+                      disabled={savingText || draft.writing}
                       onClick={() => setEditingTranscript(false)}
                     >
                       取消
@@ -930,7 +987,7 @@ export function RecordView({
             说话人
             <input
               aria-label="说话人"
-              disabled={savingText}
+              disabled={savingText || draft.writing}
               value={segmentEdit.speaker}
               onChange={(e) =>
                 setSegmentEdit({ ...segmentEdit, speaker: e.target.value })
@@ -939,7 +996,7 @@ export function RecordView({
           </label>
           <textarea
             aria-label="段落内容"
-            disabled={savingText}
+            disabled={savingText || draft.writing}
             rows={8}
             value={segmentEdit.text}
             onChange={(e) =>
@@ -947,12 +1004,15 @@ export function RecordView({
             }
           />
           <div className="dialog-actions">
-            <button disabled={savingText} onClick={() => setSegmentEdit(null)}>
+            <button
+              disabled={savingText || draft.writing}
+              onClick={() => setSegmentEdit(null)}
+            >
               取消
             </button>
             <button
               className="primary"
-              disabled={savingText}
+              disabled={savingText || draft.writing}
               onClick={async () => {
                 setSavingText(true);
                 const edits = {

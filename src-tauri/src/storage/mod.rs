@@ -111,6 +111,11 @@ impl Storage {
                 record_id INTEGER PRIMARY KEY,
                 data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS record_drafts (
+                record_id INTEGER PRIMARY KEY,
+                notes TEXT,
+                transcript TEXT
+            );
             CREATE TABLE IF NOT EXISTS record_segment_edits (
                 record_id INTEGER PRIMARY KEY,
                 data TEXT NOT NULL

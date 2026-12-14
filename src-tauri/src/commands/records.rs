@@ -81,6 +81,15 @@ pub async fn get_record(
 }
 
 #[tauri::command]
+pub async fn save_record_draft(
+    storage: State<'_, Storage>,
+    id: i64,
+    draft: records::RecordDraft,
+) -> Result<(), String> {
+    storage.save_draft(id, draft)
+}
+
+#[tauri::command]
 pub async fn update_record(
     storage: State<'_, Storage>,
     id: i64,

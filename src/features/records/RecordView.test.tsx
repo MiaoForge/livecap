@@ -15,6 +15,7 @@ function render(
   transcriptEvents: TranscriptFrame[] = [],
   nativePlayback = false,
   summaryStatus?: { running: boolean; error?: string },
+  draft?: { notes: string; transcriptText: string },
 ) {
   return renderToStaticMarkup(
     <RecordView
@@ -22,6 +23,7 @@ function render(
       summaryStatus={summaryStatus}
       record={{
         id: 17,
+        draft,
         title: "Long meeting",
         createdAt: "2026-01-01T00:00:00Z",
         durationMs: 3600000,
@@ -101,4 +103,14 @@ it("shows final analysis progress and retry even with provisional notes", () => 
   expect(failed).toContain("连接中断");
   expect(failed).toContain("用 OpenAI 重新生成纪要与时间线");
   expect(failed).toContain("已有会中摘要");
+});
+
+it("reopens both unsaved drafts in their editors", () => {
+  const html = render(false, [], false, undefined, {
+    notes: "未保存纪要",
+    transcriptText: "未保存原文",
+  });
+  expect(html).toContain("未保存纪要</textarea>");
+  expect(html).toContain("未保存原文</textarea>");
+  expect(html).toContain("保存校对");
 });

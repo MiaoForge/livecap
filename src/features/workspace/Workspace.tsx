@@ -41,6 +41,7 @@ import {
 import { ProductKnowledge } from "../knowledge/ProductKnowledge";
 import type { LearnedTerm } from "../knowledge/ProductKnowledge";
 import { RecordList, defaultArchive } from "../records/RecordList";
+import type { LeaveRecord } from "../records/useRecordDraft";
 import { RecordView, type SummaryStatus } from "../records/RecordView";
 import { ProductSettings, languageName } from "../settings/ProductSettings";
 import { Onboarding } from "./Onboarding";
@@ -58,10 +59,17 @@ export function Workspace() {
   const [meetingTopic, setMeetingTopic] = useState("");
   const recordRequest = useRef(0);
   const [settingsTab, setSettingsTab] = useState("general");
+  const leaveGuard = useRef<LeaveRecord | null>(null);
+  function leaveRecord(next: () => void) {
+    if (leaveGuard.current) leaveGuard.current(next);
+    else next();
+  }
   const { page, navigate: setPage } = useHashNavigation(() => {
-    recordRequest.current += 1;
-    setRecord(null);
-    setArchiveView(defaultArchive);
+    leaveRecord(() => {
+      recordRequest.current += 1;
+      setRecord(null);
+      setArchiveView(defaultArchive);
+    });
   });
   const [settings, setSettings] = useState(defaults),
     [keys, setKeys] = useState<Partial<Record<Settings["provider"], boolean>>>(
@@ -419,13 +427,14 @@ export function Workspace() {
     }
   }
 
-  const nav = (p: string, tab = "general") => {
-    setSettingsTab(tab);
-    recordRequest.current += 1;
-    setPage(p);
-    setRecord(null);
-    setArchiveView(defaultArchive);
-  };
+  const nav = (p: string, tab = "general") =>
+    leaveRecord(() => {
+      setSettingsTab(tab);
+      recordRequest.current += 1;
+      setPage(p);
+      setRecord(null);
+      setArchiveView(defaultArchive);
+    });
   async function finishOnboarding() {
     try {
       const next = { ...settings, onboardingComplete: true };
@@ -532,7 +541,8 @@ export function Workspace() {
               nativePlayback={import.meta.env.LIVECAP_LINUX}
               summaryStatus={summaryStatus[record.id]}
               record={record}
-              onBack={() => setRecord(null)}
+              leaveGuard={leaveGuard}
+              onBack={() => nav("records")}
               onDelete={() => requestDeleteRecord(record)}
               onChange={(r) => {
                 if (openRecordId.current === r.id) detailRequest.current++;

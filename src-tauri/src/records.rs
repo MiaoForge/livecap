@@ -82,6 +82,8 @@ pub struct RecordSummary {
 pub struct RecordDetail {
     #[serde(flatten)]
     pub summary: RecordSummary,
+    #[serde(default)]
+    pub draft: Option<RecordDraft>,
     pub notes: String,
     #[serde(default)]
     pub target_language: Option<Language>,
@@ -143,6 +145,13 @@ pub struct SegmentEdit {
     text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     speaker: Option<String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordDraft {
+    pub notes: Option<String>,
+    pub transcript_text: Option<String>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
