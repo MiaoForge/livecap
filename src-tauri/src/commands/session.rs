@@ -1,8 +1,35 @@
 use crate::{
-    audio, credentials::Credentials, records::SessionMode, session::Sessions,
-    storage::Storage, transcript::Provider,
+    audio,
+    credentials::Credentials,
+    records::SessionMode,
+    session::Sessions,
+    storage::{Settings, Storage},
+    transcript::Provider,
 };
 use tauri::{AppHandle, State};
+
+#[derive(serde::Deserialize)]
+pub struct SessionPermissions {
+    microphone: bool,
+    live: bool,
+    archive: bool,
+    notes: bool,
+    learn: bool,
+}
+
+impl SessionPermissions {
+    // Settings or available keys can change while the dialog is open.
+    // Never expand the set of tasks shown at confirmation.
+    fn restrict(self, settings: &mut Settings) {
+        settings.meeting_microphone &= self.microphone;
+        settings.live_meeting_summary &= self.live;
+        settings.auto_analyze_meeting &= self.archive;
+        settings.auto_generate_meeting_notes &=
+            self.notes && settings.auto_analyze_meeting;
+        settings.auto_learn_meeting_terms &=
+            self.learn && settings.auto_analyze_meeting;
+    }
+}
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -12,6 +39,7 @@ pub async fn start_session(
     credentials: State<'_, Credentials>,
     sessions: State<'_, Sessions>,
     consent: bool,
+    permissions: SessionPermissions,
     provider: Provider,
     session_id: String,
     mode: Option<SessionMode>,
@@ -27,7 +55,8 @@ pub async fn start_session(
         }
         .into());
     }
-    let settings = storage.load_settings()?;
+    let mut settings = storage.load_settings()?;
+    permissions.restrict(&mut settings);
     if settings.provider != provider {
         return Err("服务设置已更改，请重新确认后开始。".into());
     }
@@ -81,4 +110,29 @@ pub async fn dismiss_learned_term(
     term: String,
 ) -> Result<(), String> {
     sessions.dismiss_term(&session_id, &term)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn consent_caps_saved_preferences_even_when_keys_change() {
+        let mut settings = Settings {
+            auto_learn_meeting_terms: true,
+            ..Settings::default()
+        };
+        SessionPermissions {
+            microphone: false,
+            live: false,
+            archive: false,
+            notes: true,
+            learn: true,
+        }
+        .restrict(&mut settings);
+        assert!(!settings.meeting_microphone);
+        assert!(!settings.live_meeting_summary);
+        assert!(!settings.auto_analyze_meeting);
+        assert!(!settings.auto_generate_meeting_notes);
+        assert!(!settings.auto_learn_meeting_terms);
+    }
 }

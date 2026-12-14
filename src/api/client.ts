@@ -27,6 +27,7 @@ export type Settings = {
   captionOpacity: number;
   onboardingComplete: boolean;
   autoLearnMeetingTerms: boolean;
+  autoAnalyzeMeeting: boolean;
   autoGenerateMeetingNotes: boolean;
   liveMeetingSummary: boolean;
 };
@@ -153,6 +154,7 @@ export const defaults: Settings = {
   captionOpacity: 0.9,
   onboardingComplete: false,
   autoLearnMeetingTerms: false,
+  autoAnalyzeMeeting: true,
   autoGenerateMeetingNotes: true,
   liveMeetingSummary: true,
 };

@@ -78,3 +78,30 @@ it.each([false, true])(
     });
   },
 );
+
+it("disables dependent automation while keeping live summaries separate", () => {
+  const html = renderToStaticMarkup(
+    <ProductSettings
+      initialTab="storage"
+      settings={{
+        ...defaults,
+        autoAnalyzeMeeting: false,
+        autoLearnMeetingTerms: true,
+      }}
+      setSettings={() => {}}
+      keys={{}}
+      onKeys={() => {}}
+      active={false}
+      preview={() => {}}
+      fail={() => {}}
+    />,
+  );
+  for (const label of ["自动生成会议纪要", "会后自动补充术语"]) {
+    const toggle = html.match(
+      new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`),
+    )?.[0];
+    expect(toggle).toContain('aria-checked="false"');
+    expect(toggle).toContain('disabled=""');
+  }
+  expect(html).toMatch(/aria-checked="true" aria-label="会中自动摘要"/);
+});

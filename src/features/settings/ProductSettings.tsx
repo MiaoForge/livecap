@@ -528,7 +528,7 @@ export function ProductSettings({
                     "connection-status " + (keys[s.provider] ? "connected" : "")
                   }
                 >
-                  {keys[s.provider] ? "● 已连接" : "○ 未配置"}
+                  {keys[s.provider] ? "● 已配置" : "○ 未配置"}
                 </span>
                 <button
                   className="small"
@@ -637,7 +637,7 @@ export function ProductSettings({
               </Row>
               <Row
                 title="会中自动摘要"
-                description="会议过程中定期更新核心要点与关系图"
+                description="将转写发给 OpenAI 定期更新要点和关系图，可能额外计费"
               >
                 <button
                   type="button"
@@ -656,17 +656,42 @@ export function ProductSettings({
                 </button>
               </Row>
               <Row
-                title="自动生成会议纪要"
-                description="归档时用目标语言生成纪要。关闭后仍会自动生成标题和关键时间线。"
+                title="会后自动分析"
+                description="将转写发给 OpenAI 生成标题和时间线，可能额外计费。关闭后也会停用自动纪要和术语补充。"
               >
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={s.autoGenerateMeetingNotes}
-                  aria-label="自动生成会议纪要"
+                  aria-checked={s.autoAnalyzeMeeting}
+                  aria-label="会后自动分析"
                   disabled={active}
                   className={
-                    "product-switch " + (s.autoGenerateMeetingNotes ? "on" : "")
+                    "product-switch " + (s.autoAnalyzeMeeting ? "on" : "")
+                  }
+                  onClick={() =>
+                    change({ autoAnalyzeMeeting: !s.autoAnalyzeMeeting })
+                  }
+                >
+                  <i />
+                </button>
+              </Row>
+              <Row
+                title="自动生成会议纪要"
+                description="会后分析时额外生成目标语言纪要。"
+              >
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={
+                    s.autoAnalyzeMeeting && s.autoGenerateMeetingNotes
+                  }
+                  aria-label="自动生成会议纪要"
+                  disabled={active || !s.autoAnalyzeMeeting}
+                  className={
+                    "product-switch " +
+                    (s.autoAnalyzeMeeting && s.autoGenerateMeetingNotes
+                      ? "on"
+                      : "")
                   }
                   onClick={() =>
                     change({
@@ -684,11 +709,14 @@ export function ProductSettings({
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={s.autoLearnMeetingTerms}
+                  aria-checked={s.autoAnalyzeMeeting && s.autoLearnMeetingTerms}
                   aria-label="会后自动补充术语"
-                  disabled={active}
+                  disabled={active || !s.autoAnalyzeMeeting}
                   className={
-                    "product-switch " + (s.autoLearnMeetingTerms ? "on" : "")
+                    "product-switch " +
+                    (s.autoAnalyzeMeeting && s.autoLearnMeetingTerms
+                      ? "on"
+                      : "")
                   }
                   onClick={() =>
                     change({ autoLearnMeetingTerms: !s.autoLearnMeetingTerms })

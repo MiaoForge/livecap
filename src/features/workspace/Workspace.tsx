@@ -25,6 +25,7 @@ import {
   loadStartupResources,
   type StartupResource,
 } from "../../domain/startup";
+import { sessionConsent } from "../../domain/sessionConsent";
 import { useHashNavigation } from "../../hooks/useHashNavigation";
 import { formatError, isActiveSessionStatus } from "../../lib/format";
 import { Dialog } from "../../components/Dialog";
@@ -294,6 +295,7 @@ export function Workspace() {
       await api("save_settings", { settings });
       await api("start_session", {
         consent: true,
+        permissions: disclosure.permissions,
         provider: settings.provider,
         sessionId: next.sessionId,
         mode,
@@ -406,10 +408,11 @@ export function Workspace() {
     </p>
   );
   const providerLabel = settings.provider === "openai" ? "OpenAI" : "Soniox";
-  const providerConnected = Boolean(keys[settings.provider]);
-  const connectionLabel = providerConnected
-    ? `${providerLabel} 已连接`
-    : "未连接服务";
+  const disclosure = sessionConsent(settings, mode, Boolean(keys.openai));
+  const providerConfigured = Boolean(keys[settings.provider]);
+  const connectionLabel = providerConfigured
+    ? `${providerLabel} 已配置`
+    : "未配置服务";
   return (
     <>
       <aside className="sidebar">
@@ -438,7 +441,7 @@ export function Workspace() {
           onNavigate={nav}
         />
         <div className="sidebar-status" title={connectionLabel}>
-          <i className={providerConnected ? "connected" : ""} />
+          <i className={providerConfigured ? "connected" : ""} />
           <span>{connectionLabel}</span>
         </div>
       </aside>
@@ -643,7 +646,7 @@ export function Workspace() {
                   status={status.state}
                   topic={mode === "meeting" ? meetingTopic : ""}
                   targetLanguage={settings.targetLanguage}
-                  summaryEnabled={settings.liveMeetingSummary}
+                  summaryEnabled={disclosure.permissions.live}
                   summary={liveSummary}
                   usage={usage}
                   busy={busy}
@@ -777,13 +780,7 @@ export function Workspace() {
           title={mode === "meeting" ? "开始会议翻译" : "开始字幕翻译"}
           close={() => setConsent(false)}
         >
-          <p>
-            {mode === "meeting" && settings.meetingMicrophone
-              ? `将采集系统音频与麦克风并发送至 ${providerLabel}，结束后自动保存录音与纪要。`
-              : mode === "meeting"
-                ? `将采集系统音频并发送至 ${providerLabel}，结束后自动保存录音与纪要。`
-                : `将采集系统音频并发送至 ${providerLabel} 进行实时翻译，结束后不保存记录。`}
-          </p>
+          <p>{disclosure.notice}</p>
           {mode === "meeting" && (
             <label className="edit-label">
               会议主题（可选）

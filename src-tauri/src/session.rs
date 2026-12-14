@@ -135,7 +135,7 @@ async fn learn_from_meeting(
 ) -> Result<usize, String> {
     let storage = app.state::<Storage>();
     let settings = storage.load_settings()?;
-    if !settings.auto_learn_meeting_terms {
+    if !settings.auto_analyze_meeting || !settings.auto_learn_meeting_terms {
         return Ok(0);
     }
     let generation = app.state::<Generation>();
@@ -191,6 +191,7 @@ impl Sessions {
         let learn_auth = (mode == SessionMode::Meeting
             && settings.provider == Provider::Openai
             && settings.target_language.supports_knowledge()
+            && settings.auto_analyze_meeting
             && settings.auto_learn_meeting_terms)
             .then(|| auth.clone());
         let mut slot = self.0.lock().map_err(|_| "无法读取转写状态。")?;
@@ -248,7 +249,9 @@ impl Sessions {
             let include_notes = settings.auto_generate_meeting_notes;
             let live_summary_enabled =
                 mode == SessionMode::Meeting && settings.live_meeting_summary;
-            let openai_auth = if mode == SessionMode::Meeting {
+            let openai_auth = if mode == SessionMode::Meeting
+                && (live_summary_enabled || settings.auto_analyze_meeting)
+            {
                 if provider == Provider::Openai {
                     Some(auth.clone())
                 } else {
@@ -257,7 +260,8 @@ impl Sessions {
             } else {
                 None
             };
-            let can_summarize = openai_auth.is_some();
+            let can_summarize =
+                settings.auto_analyze_meeting && openai_auth.is_some();
             let mut archive = Archive {
                 recorder,
                 meter: Meter::new(app.clone(), provider, &terms.session_id),

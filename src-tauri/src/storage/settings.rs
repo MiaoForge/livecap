@@ -24,6 +24,7 @@ pub struct Settings {
     pub caption_opacity: f64,
     pub onboarding_complete: bool,
     pub auto_learn_meeting_terms: bool,
+    pub auto_analyze_meeting: bool,
     pub auto_generate_meeting_notes: bool,
     pub live_meeting_summary: bool,
 }
@@ -64,6 +65,7 @@ impl Default for Settings {
             caption_opacity: 0.9,
             onboarding_complete: false,
             auto_learn_meeting_terms: false,
+            auto_analyze_meeting: true,
             auto_generate_meeting_notes: true,
             live_meeting_summary: true,
         }

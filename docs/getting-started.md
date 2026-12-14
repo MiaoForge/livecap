@@ -53,6 +53,14 @@ labels and timestamps, and the left pane switches between translations and a
 live summary with key points and source timestamps. Scrolling up pauses
 auto-follow. Click **Back to latest** to resume.
 
+With an OpenAI key configured, even Soniox meetings can send transcript excerpts
+to OpenAI for live summaries and post-meeting analysis. These requests may incur
+additional charges. Under **Settings → Knowledge and Storage**, disable both
+**Live summaries** and **Automatic post-meeting analysis** to prevent these
+automatic requests. The latter also disables automatic notes and term research.
+Turning off notes alone still allows automatic titles and timelines. Manual
+requests remain available.
+
 Live summaries use your configured OpenAI key and are enabled by default for
 meetings (toggle under **Settings → Knowledge and Storage**). They update
 periodically as confirmed speech accumulates, and are finalized into archived

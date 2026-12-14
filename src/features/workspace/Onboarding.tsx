@@ -198,7 +198,7 @@ export function Onboarding({
                     >
                       <div className="provider-option-top">
                         <strong>{title}</strong>
-                        {keys[id] && <span className="pill-ok">已连接</span>}
+                        {keys[id] && <span className="pill-ok">已配置</span>}
                       </div>
                       <span>{desc}</span>
                     </button>
@@ -217,7 +217,7 @@ export function Onboarding({
                       value={keyInput}
                       placeholder={
                         connected
-                          ? "已连接，输入新密钥可替换"
+                          ? "已配置，输入新密钥可替换"
                           : `输入 ${providerLabel} API Key`
                       }
                       onChange={(e) => setKeyInput(e.target.value)}
@@ -287,7 +287,7 @@ export function Onboarding({
               <h2>准备就绪</h2>
               <p className="onboarding-lead">
                 {connected
-                  ? `${providerLabel} 已连接，选择你常用的启动模式。`
+                  ? `${providerLabel} 已配置，选择你常用的启动模式。`
                   : "你可以随时在「设置」中连接翻译服务。"}
               </p>
               <div className="onboarding-modes">
