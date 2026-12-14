@@ -14,6 +14,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "../../api/client";
 import { useRecordDraft, type LeaveRecord } from "./useRecordDraft";
 import type { RecordDetail } from "../../api/client";
+import { markdown, subtitles } from "../../domain/recordExport";
 import { replayCaptionFrames } from "../../domain/captions";
 import {
   searchRecord,
@@ -401,16 +402,55 @@ export function RecordView({
     search,
     language,
   ]);
-  function download() {
+  const [exporting, setExporting] = useState(false);
+  function download(format: "txt" | "md" | "srt" | "vtt", translated = false) {
+    const body =
+      format === "txt"
+        ? [r.title, r.notes, transcript].join("\n\n")
+        : format === "md"
+          ? markdown(r.title, r.notes, transcript)
+          : subtitles(translated ? translations : originals, format);
+    if (!body) return fail("没有可导出的带时间戳字幕。");
+    const name = r.title.replace(/[\\/:*?"<>|]/g, "_");
     downloadBlob(
-      new Blob([r.title + "\n\n" + r.notes + "\n\n" + transcript], {
-        type: "text/plain;charset=utf-8",
-      }),
-      r.title + ".txt",
+      new Blob([body], { type: "text/plain;charset=utf-8" }),
+      name + (translated ? "-译文" : "") + "." + format,
     );
+    setExporting(false);
   }
   return (
     <div className="native-record">
+      {exporting && (
+        <Dialog title="导出会议记录" close={() => setExporting(false)}>
+          <p>导出已保存的纪要和转写。字幕仅包含有起止时间的段落。</p>
+          <div className="dialog-actions">
+            <button onClick={() => download("txt")}>TXT</button>
+            <button onClick={() => download("md")}>Markdown</button>
+          </div>
+          {plainText ? (
+            <p>纯文本记录没有对应的字幕时间轴。</p>
+          ) : (
+            [originals, translations].map(
+              (items, i) =>
+                items.some(
+                  (s) =>
+                    s.startMs != null && s.endMs != null && s.endMs > s.startMs,
+                ) && (
+                  <div key={i} className="dialog-actions">
+                    {(["srt", "vtt"] as const).map((format) => (
+                      <button
+                        key={format}
+                        onClick={() => download(format, !!i)}
+                      >
+                        {i ? "译文" : "原文"} {format.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+                ),
+            )
+          )}
+        </Dialog>
+      )}
       {confirmAnalysis && (
         <Dialog
           title="生成纪要与时间线"
@@ -557,7 +597,7 @@ export function RecordView({
         >
           <Trash2 />
         </button>
-        <button className="record-export" onClick={download}>
+        <button className="record-export" onClick={() => setExporting(true)}>
           <Download /> 导出
         </button>
         <button

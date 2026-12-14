@@ -237,3 +237,15 @@ fn require_record_consent(consent: bool) -> Result<(), String> {
         Err("请先确认同意将记录文字发送给 OpenAI。".into())
     }
 }
+
+#[tauri::command]
+pub async fn search_records(
+    app: AppHandle,
+    query: String,
+) -> Result<Vec<i64>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Storage>().search_records(&query)
+    })
+    .await
+    .map_err(|_| "无法搜索会议记录。".to_string())?
+}

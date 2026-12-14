@@ -2,6 +2,7 @@ mod analysis;
 mod knowledge;
 mod records;
 mod recovery;
+mod search;
 mod settings;
 mod usage;
 

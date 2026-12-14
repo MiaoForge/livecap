@@ -105,6 +105,7 @@ pub fn run() {
             commands::knowledge::open_knowledge_source,
             commands::records::recover_meetings,
             commands::records::list_records,
+            commands::records::search_records,
             commands::records::delete_record,
             commands::records::list_usage,
             commands::records::list_knowledge_usage,

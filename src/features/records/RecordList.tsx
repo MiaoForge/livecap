@@ -1,5 +1,5 @@
-import { analysisLabels } from "../../api/client";
-import { useMemo } from "react";
+import { api, desktop, analysisLabels } from "../../api/client";
+import { useMemo, useState, useEffect } from "react";
 import {
   AudioLines,
   ChevronRight,
@@ -38,13 +38,17 @@ function recordDate(value: string) {
   return Number.isNaN(date.getTime()) ? "日期未知" : stamp.format(date);
 }
 
-function archiveRows(records: RecordSummary[], view: ArchiveView) {
+function archiveRows(
+  records: RecordSummary[],
+  view: ArchiveView,
+  hits?: Set<number>,
+) {
   const needle = view.query.trim().toLowerCase();
   const rows = records.filter((r) => {
     if (view.kind === "部分记录" && r.status !== "partial") return false;
     if (view.kind === "含录音" && !r.audioAvailable) return false;
     if (view.kind === "仅文字" && r.audioAvailable) return false;
-    return !needle || r.title.toLowerCase().includes(needle);
+    return !needle || hits?.has(r.id) || r.title.toLowerCase().includes(needle);
   });
   // The native index is sorted by creation time, newest first.
   if (view.order === "oldest") rows.reverse();
@@ -67,9 +71,36 @@ export function RecordList({
   open: (id: number) => void;
 }) {
   const view = search?.view;
+  const query = view?.query.trim() ?? "";
+  const [result, setResult] = useState<{
+    query: string;
+    records: RecordSummary[];
+    hits?: Set<number>;
+  }>();
+  useEffect(() => {
+    if (!desktop || !query || !records.length) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void api<number[]>("search_records", { query }).then(
+        (ids) => {
+          if (active) setResult({ query, records, hits: new Set(ids) });
+        },
+        () => {
+          if (active) setResult({ query, records });
+        },
+      );
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, records]);
+  const current =
+    result?.query === query && result.records === records ? result : undefined;
+  const searching = desktop && !!query && !!records.length && !current;
   const rows = useMemo(
-    () => (view ? archiveRows(records, view) : records),
-    [records, view],
+    () => (view ? archiveRows(records, view, current?.hits) : records),
+    [records, view, current],
   );
   const visible = view ? rows.slice(0, view.limit) : rows;
   function filter(patch: Partial<ArchiveView>) {
@@ -85,7 +116,7 @@ export function RecordList({
             <input
               type="search"
               aria-label="搜索会议记录"
-              placeholder="搜索记录标题"
+              placeholder="搜索标题、原文、译文或纪要"
               value={view.query}
               onChange={(e) => filter({ query: e.target.value })}
               onKeyDown={(e) => {
@@ -125,6 +156,10 @@ export function RecordList({
             <option value="longest">时长优先</option>
           </select>
         </div>
+      )}
+      {searching && <small role="status">正在搜索会议全文…</small>}
+      {current && !current.hits && (
+        <small role="alert">全文搜索失败，当前仅显示标题匹配。</small>
       )}
       <div className="document-list">
         {visible.length ? (
@@ -171,7 +206,7 @@ export function RecordList({
               </button>
             </div>
           ))
-        ) : records.length && search ? (
+        ) : searching ? null : records.length && search ? (
           <div className="records-empty">
             <Search />
             <h2 role="status">没有匹配的会议记录</h2>
