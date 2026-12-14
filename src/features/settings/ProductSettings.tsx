@@ -247,6 +247,7 @@ export function ProductSettings({
       dataDirectory: string;
       recordingCount: number;
       recordingBytes: number;
+      availableBytes: number | null;
     } | null>(null);
   const latest = useRef(s),
     dirty = useRef(false),
@@ -258,6 +259,7 @@ export function ProductSettings({
         dataDirectory: string;
         recordingCount: number;
         recordingBytes: number;
+        availableBytes: number | null;
       }>("storage_info")
         .then(setStorage)
         .catch(fail);
@@ -646,6 +648,17 @@ export function ProductSettings({
                   打开文件夹 ↗
                 </button>
               </Row>
+              {storage?.availableBytes != null && (
+                <p className="storage-path">
+                  磁盘可用 {(storage.availableBytes / 1024 ** 3).toFixed(2)} GB
+                  · 按当前音质约可录制{" "}
+                  {Math.floor(
+                    storage.availableBytes /
+                      ((s.provider === "openai" ? 24000 : 16000) * 120),
+                  )}{" "}
+                  分钟
+                </p>
+              )}
               {storage && (
                 <p className="storage-path">{storage.dataDirectory}</p>
               )}

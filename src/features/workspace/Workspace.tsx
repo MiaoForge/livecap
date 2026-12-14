@@ -229,6 +229,7 @@ export function Workspace() {
             setLearned(payload.candidates);
         },
       ),
+      listen<string>("session-warning", (e) => notify(e.payload, "warning")),
       listen<string>("translation-warning", (e) =>
         notify(e.payload, "warning"),
       ),

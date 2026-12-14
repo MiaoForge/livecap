@@ -103,6 +103,19 @@ fn captures_default_playback_and_optional_mic_and_discards_audio_during_pause()
         assert_eq!(matching_frames, 8, "could not capture expected tones");
         wait_for_stream_count(if include_microphone { 2 } else { 1 });
 
+        if !include_microphone {
+            drop(_system_tone);
+            pactl(&["set-default-sink", MICROPHONE_FEED]);
+            let switched = (0..140).any(|_| {
+                let Packet::Pcm(pcm) = next_packet(&mut received) else {
+                    panic!("unexpected pause");
+                };
+                tone_level(&pcm, rate, MIC_TONE) > 6000.0
+                    && tone_level(&pcm, rate, SYSTEM_TONE) < 750.0
+            });
+            pactl(&["set-default-sink", SYSTEM_SINK]);
+            assert!(switched, "capture did not follow default output");
+        }
         if include_microphone {
             audio.set_paused(true).unwrap();
             while next_packet(&mut received) != Packet::Paused {}

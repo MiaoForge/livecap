@@ -17,12 +17,12 @@ use windows::Win32::{
         AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
         AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
         AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient,
-        IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
-        eCapture, eMultimedia, eRender,
+        IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+        WAVEFORMATEX, eCapture, eMultimedia, eRender,
     },
     System::Com::{
         CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-        CoUninitialize,
+        CoTaskMemFree, CoUninitialize,
     },
 };
 
@@ -48,11 +48,49 @@ impl Drop for ComApartment {
 }
 
 struct CaptureDevice {
+    id: Vec<u16>,
     client: IAudioClient,
     capture: IAudioCaptureClient,
 }
 
 impl CaptureDevice {
+    fn endpoint(source: Source) -> windows::core::Result<IMMDevice> {
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            enumerator.GetDefaultAudioEndpoint(
+                if source == Source::Microphone {
+                    eCapture
+                } else {
+                    eRender
+                },
+                eMultimedia,
+            )
+        }
+    }
+
+    fn device_id(device: &IMMDevice) -> windows::core::Result<Vec<u16>> {
+        // WASAPI allocates endpoint IDs with the COM task allocator.
+        unsafe {
+            let id = device.GetId()?;
+            let value = id.as_wide().to_vec();
+            CoTaskMemFree(Some(id.0.cast()));
+            Ok(value)
+        }
+    }
+
+    fn refresh(
+        &mut self,
+        rate: u32,
+        source: Source,
+    ) -> windows::core::Result<bool> {
+        if Self::device_id(&Self::endpoint(source)?)? == self.id {
+            return Ok(false);
+        }
+        *self = Self::start(rate, source)?;
+        Ok(true)
+    }
+
     fn start(sample_rate: u32, source: Source) -> windows::core::Result<Self> {
         let format = WAVEFORMATEX {
             wFormatTag: 1, // WAVE_FORMAT_PCM
@@ -65,16 +103,8 @@ impl CaptureDevice {
         };
         // The apartment outlives both interfaces. WASAPI handles the device's mix conversion.
         unsafe {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let device = enumerator.GetDefaultAudioEndpoint(
-                if source == Source::Microphone {
-                    eCapture
-                } else {
-                    eRender
-                },
-                eMultimedia,
-            )?;
+            let device = Self::endpoint(source)?;
+            let id = Self::device_id(&device)?;
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
@@ -91,7 +121,11 @@ impl CaptureDevice {
             )?;
             let capture = client.GetService()?;
             client.Start()?;
-            Ok(Self { client, capture })
+            Ok(Self {
+                id,
+                client,
+                capture,
+            })
         }
     }
 
@@ -146,9 +180,9 @@ pub fn capture(
         return Ok(());
     }
     let _apartment = ComApartment::new().map_err(|_| DEVICE_ERROR)?;
-    let loopback = CaptureDevice::start(sample_rate, Source::System)
+    let mut loopback = CaptureDevice::start(sample_rate, Source::System)
         .map_err(|_| DEVICE_ERROR)?;
-    let microphone = if include_microphone {
+    let mut microphone = if include_microphone {
         Some(CaptureDevice::start(sample_rate, Source::Microphone).map_err(|_| "无法采集麦克风音频。请检查 Windows 麦克风隐私权限与默认输入设备；也可关闭会议的麦克风选项。")?)
     } else {
         None
@@ -160,7 +194,23 @@ pub fn capture(
     }
     let mut last_packet = Instant::now();
     let idle_period = Duration::from_millis(IDLE_PACKET_MS);
+    let mut refresh = Instant::now() + Duration::from_secs(1);
     while !stop.load(Ordering::Acquire) {
+        if Instant::now() >= refresh {
+            let mut changed = loopback
+                .refresh(sample_rate, Source::System)
+                .map_err(|_| DEVICE_ERROR)?;
+            if let Some(mic) = &mut microphone {
+                changed |= mic
+                    .refresh(sample_rate, Source::Microphone)
+                    .map_err(|_| "无法切换 Windows 默认麦克风。")?;
+            }
+            if changed {
+                mixer = include_microphone.then(|| Mixer::new(sample_rate));
+                last_packet = Instant::now();
+            }
+            refresh = Instant::now() + Duration::from_secs(1);
+        }
         if let (Some(microphone), Some(mixer)) = (&microphone, mixer.as_mut()) {
             let (paused, generation) = audio.capture_state()?;
             mixer.synchronize(generation);

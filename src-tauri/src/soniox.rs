@@ -30,6 +30,16 @@ pub const SAMPLE_RATE: u32 = 16_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 pub const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const FINISH_TIMEOUT: Duration = Duration::from_secs(5);
+pub fn retryable(error: &str) -> bool {
+    matches!(
+        error,
+        NETWORK_ERROR
+            | "无法连接 Soniox，请检查网络。"
+            | "连接 Soniox 超时。"
+            | "向 Soniox 发送数据超时。"
+    )
+}
+
 const NETWORK_ERROR: &str = "与 Soniox 的连接已中断，请检查网络后重新开始。";
 const RESPONSE_ERROR: &str = "Soniox 返回了无法解析的转写结果。";
 
@@ -124,6 +134,7 @@ fn normalize(text: &str, session_id: &str) -> Result<TranscriptEvent, String> {
 pub struct Connection {
     socket: Socket,
     session_id: String,
+    pub(super) position: u64,
     unfinalized_audio: bool,
 }
 
@@ -154,6 +165,7 @@ impl Connection {
         let mut connection = Self {
             socket,
             session_id,
+            position: 0,
             unfinalized_audio: false,
         };
         tokio::select! {
@@ -235,6 +247,7 @@ impl Connection {
                                 last_level = Instant::now();
                             }
                             let samples = packet.len() / 2;
+                            self.position += samples as u64;
                             self.send(Message::Binary(packet.into())).await?;
                             emit(StreamEvent::AudioSent(samples));
                             sent_audio = true;

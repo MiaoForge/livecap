@@ -237,6 +237,7 @@ impl Drop for AudioServer<'_> {
     }
 }
 
+#[derive(PartialEq)]
 struct Devices {
     monitor: String,
     microphone: Option<String>,
@@ -248,6 +249,14 @@ struct Inputs {
 }
 
 impl Inputs {
+    fn disconnected(&self) -> bool {
+        self.system.get_state() != StreamState::Ready
+            || self
+                .microphone
+                .as_ref()
+                .is_some_and(|mic| mic.get_state() != StreamState::Ready)
+    }
+
     fn read(
         &mut self,
         mixer: &mut Mixer,
@@ -345,7 +354,7 @@ pub fn capture(
 
 fn capture_inputs(
     server: &mut AudioServer<'_>,
-    devices: Devices,
+    mut devices: Devices,
     sample_rate: u32,
     deadline: Instant,
     ready: oneshot::Sender<()>,
@@ -364,14 +373,26 @@ fn capture_inputs(
         return Ok(());
     }
 
+    let include_microphone = devices.microphone.is_some();
+    let mut refresh = Instant::now() + Duration::from_secs(1);
     let mut next_frame = Instant::now() + FRAME_INTERVAL;
     while !server.stop.load(Ordering::Acquire) {
         server.iterate()?;
         let (paused, generation) = audio.capture_state()?;
-        if generation != mixer.generation() {
+        let boundary = generation != mixer.generation();
+        let mut changed = inputs.as_ref().is_some_and(Inputs::disconnected);
+        if !paused && (boundary || changed || Instant::now() >= refresh) {
+            let current = server
+                .devices(include_microphone, Instant::now() + OPEN_TIMEOUT)?;
+            refresh = Instant::now() + Duration::from_secs(1);
+            changed |= current != devices;
+            devices = current;
+        }
+        if boundary || changed {
             // Close on every pause boundary, even if pause and resume happened
             // between polls. Reopening starts with empty native and mixer queues.
             drop(inputs.take());
+            mixer = Mixer::new(sample_rate);
             mixer.synchronize(generation);
             if !paused {
                 inputs = Some(server.open_inputs(

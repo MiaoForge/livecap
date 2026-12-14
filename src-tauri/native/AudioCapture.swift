@@ -165,11 +165,13 @@ final class AudioOutput: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAu
 }
 
 private final class MicrophoneCapture {
+    let deviceID: String
     private let session = AVCaptureSession()
     private let output = AVCaptureAudioDataOutput()
 
     init(receiver: AudioOutput) throws {
         guard let device = AVCaptureDevice.default(for: .audio) else { throw Self.unavailable() }
+        deviceID = device.uniqueID
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else { throw Self.unavailable() }
         session.addInput(input)
@@ -243,10 +245,29 @@ func captureAudio(_ rate: UInt32, _ includeMicrophone: Int32, _ context: UnsafeM
                     throw error
                 }
             }
+            var refresh = DispatchTime.now() + .seconds(1)
             var nextMix = DispatchTime.now().uptimeNanoseconds + 20_000_000
             if output.queue.sync(execute: { ready(context) }) == 0 {
                 while output.queue.sync(execute: { stopped(context) == 0 && !output.failed && !microphone.failed }) {
                     try await Task.sleep(nanoseconds: 10_000_000)
+                    if let current = microphoneCapture,
+                       DispatchTime.now() >= refresh {
+                        refresh = .now() + .seconds(1)
+                        let device = AVCaptureDevice.default(for: .audio)
+                        if device?.uniqueID != current.deviceID {
+                            do {
+                                let next = try MicrophoneCapture(
+                                    receiver: microphone
+                                )
+                                current.stop()
+                                microphoneCapture = next
+                                try next.start()
+                            } catch {
+                                result = 3
+                                break
+                            }
+                        }
+                    }
                     output.queue.sync {
                         if includeMicrophone != 0 {
                             if DispatchTime.now().uptimeNanoseconds >= nextMix && !output.failed && !microphone.failed {

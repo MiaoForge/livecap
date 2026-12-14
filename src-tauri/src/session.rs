@@ -248,7 +248,7 @@ impl Sessions {
         };
         let (stop, stopped) = oneshot::channel();
         let capture_stop = Arc::new(AtomicBool::new(false));
-        let (sender, packets) = mpsc::channel(32);
+        let (sender, packets) = mpsc::channel(1500);
         let audio = Arc::new(AudioFeed::new(sender));
         slot.active = Some(Active {
             stop: Some(stop),
@@ -626,6 +626,65 @@ impl Drop for StopCapture {
     }
 }
 
+fn shift_times(event: &mut StreamEvent, offset: u64) {
+    if let StreamEvent::Transcript(frame) = event {
+        for token in &mut frame.tokens {
+            for time in [&mut token.start_ms, &mut token.end_ms]
+                .into_iter()
+                .flatten()
+            {
+                *time = time.saturating_add(offset);
+            }
+        }
+    }
+}
+
+fn warn_retry(app: &AppHandle, archive: &Archive, attempt: u32) {
+    if let Some(recorder) = &archive.recorder {
+        recorder.mark_partial("会话曾断线，部分字幕可能缺失。");
+    }
+    let _ = app.emit(
+        "session-warning",
+        format!("网络中断，正在重连（{attempt}/3）。未确认的字幕可能缺失。"),
+    );
+}
+
+fn can_retry<T>(
+    result: &Result<T, String>,
+    stopped: &oneshot::Receiver<()>,
+    retries: u32,
+) -> bool {
+    retries < 3
+        && !stopped.is_terminated()
+        && result.as_ref().is_err_and(|error| {
+            openai::retryable(error) || soniox::retryable(error)
+        })
+}
+
+async fn reconnect<T>(
+    stopped: &mut oneshot::Receiver<()>,
+    retries: &mut u32,
+    warn: impl Fn(u32),
+    mut open: impl AsyncFnMut(
+        &mut oneshot::Receiver<()>,
+    ) -> Result<Option<T>, String>,
+) -> Result<Option<T>, String> {
+    loop {
+        *retries += 1;
+        warn(*retries);
+        tokio::select! {
+            biased;
+            _ = &mut *stopped => return Ok(None),
+            _ = tokio::time::sleep(Duration::from_millis(
+                250 << (*retries - 1))) => {}
+        }
+        let result = open(stopped).await;
+        if !can_retry(&result, stopped, *retries) {
+            return result;
+        }
+    }
+}
+
 async fn run(
     app: &AppHandle,
     config: RunConfig,
@@ -654,12 +713,12 @@ async fn run(
     }
     let (mut connection, sample_rate) = match settings.provider {
         Provider::Soniox => {
-            settings.terms = asr_terms;
+            settings.terms.clone_from(&asr_terms);
             let Some(socket) = soniox::Connection::open(
                 soniox::ENDPOINT,
                 &settings,
-                auth,
-                session_id,
+                auth.clone(),
+                session_id.clone(),
                 &mut stopped,
             )
             .await?
@@ -673,7 +732,7 @@ async fn run(
                 openai::ENDPOINT,
                 &asr_terms,
                 auth.clone(),
-                session_id,
+                session_id.clone(),
                 &mut stopped,
             )
             .await?
@@ -685,8 +744,8 @@ async fn run(
             let worker_recorder = archive.recorder.clone();
             let translator = luna::Worker::start(
                 settings.translation_model.target(),
-                auth,
-                settings.terms,
+                auth.clone(),
+                settings.terms.clone(),
                 terms,
                 knowledge,
                 target_language,
@@ -707,12 +766,15 @@ async fn run(
         .recorder
         .as_ref()
         .map(|r| (app.state::<RecordingsDirectory>().0.clone(), r.journal.id));
+    let warnings = app.clone();
     let capture = tauri::async_runtime::spawn_blocking(move || {
         let mut writer = recording
             .map(|(directory, id)| {
                 WavWriter::start(&directory, sample_rate, id)
             })
             .transpose()?;
+        let mut check_space = std::time::Instant::now();
+        let mut threshold = 30;
         let outcome = audio::capture(
             sample_rate,
             include_microphone,
@@ -722,6 +784,16 @@ async fn run(
             |packet, generation| {
                 audio.forward(packet, generation, |packet| {
                     if let Some(writer) = writer.as_mut() {
+                        if std::time::Instant::now() >= check_space {
+                            check_space = std::time::Instant::now()
+                                + Duration::from_secs(15);
+                            if let Some(left) = writer.remaining_minutes()
+                                && left <= threshold {
+                                let _ = warnings.emit("session-warning",
+                                    format!("磁盘空间或 WAV 容量仅够再录约 {left} 分钟，请及时保存会议。"));
+                                threshold = if left > 5 { 5 } else { 0 };
+                            }
+                        }
                         writer.append(packet)?;
                     }
                     Ok(())
@@ -746,22 +818,57 @@ async fn run(
     let result = match ready {
         Ok(listening) => match &mut connection {
             Connection::Soniox(socket) => {
-                if listening {
-                    socket
-                        .stream(&mut packets, &mut stopped, |event| {
-                            archive.meter.record(&event);
-                            archive.observe(&event);
-                            emit(app, &event);
-                        })
-                        .await
-                } else {
-                    socket
-                        .finish(&mut packets, false, |event| {
-                            archive.meter.record(&event);
-                            archive.observe(&event);
-                            emit(app, &event);
-                        })
-                        .await
+                let settings = Arc::new(settings);
+                let mut offset = 0;
+                let mut retries = 0;
+                loop {
+                    let publish = |mut event: StreamEvent| {
+                        shift_times(
+                            &mut event,
+                            offset * 1000 / u64::from(soniox::SAMPLE_RATE),
+                        );
+                        archive.meter.record(&event);
+                        archive.observe(&event);
+                        emit(app, &event);
+                    };
+                    if !listening {
+                        break socket
+                            .finish(&mut packets, false, publish)
+                            .await;
+                    }
+                    let result = socket
+                        .stream(&mut packets, &mut stopped, publish)
+                        .await;
+                    if !can_retry(&result, &stopped, retries) {
+                        break result;
+                    }
+                    offset += socket.position;
+                    match reconnect(
+                        &mut stopped,
+                        &mut retries,
+                        |n| warn_retry(app, archive, n),
+                        {
+                            let settings = settings.clone();
+                            let auth = auth.clone();
+                            let session_id = session_id.clone();
+                            async move |stop| {
+                                soniox::Connection::open(
+                                    soniox::ENDPOINT,
+                                    &settings,
+                                    auth.clone(),
+                                    session_id.clone(),
+                                    stop,
+                                )
+                                .await
+                            }
+                        },
+                    )
+                    .await
+                    {
+                        Ok(Some(next)) => *socket = next,
+                        Ok(None) => break Ok(()),
+                        Err(error) => break Err(error),
+                    }
                 }
             }
             Connection::Openai(socket, translator) => {
@@ -777,15 +884,54 @@ async fn run(
                         emit(app, &warning);
                     }
                 };
-                let forward = |event| {
-                    for event in segments.push(event) {
+                let mut retries = 0;
+                let result = loop {
+                    let forward = |event| {
+                        for event in segments.push(event) {
+                            publish(event);
+                        }
+                    };
+                    if !listening {
+                        break socket.finish(&mut packets, forward).await;
+                    }
+                    let result = socket
+                        .stream(&mut packets, &mut stopped, forward)
+                        .await;
+                    if !can_retry(&result, &stopped, retries) {
+                        break result;
+                    }
+                    for event in segments.finish() {
                         publish(event);
                     }
-                };
-                let result = if listening {
-                    socket.stream(&mut packets, &mut stopped, forward).await
-                } else {
-                    socket.finish(&mut packets, forward).await
+                    match reconnect(
+                        &mut stopped,
+                        &mut retries,
+                        |n| warn_retry(app, archive, n),
+                        {
+                            let asr_terms = asr_terms.clone();
+                            let auth = auth.clone();
+                            let session_id = session_id.clone();
+                            async move |stop| {
+                                openai::Connection::open(
+                                    openai::ENDPOINT,
+                                    &asr_terms,
+                                    auth.clone(),
+                                    session_id.clone(),
+                                    stop,
+                                )
+                                .await
+                            }
+                        },
+                    )
+                    .await
+                    {
+                        Ok(Some(mut next)) => {
+                            next.position = socket.position;
+                            *socket = next;
+                        }
+                        Ok(None) => break Ok(()),
+                        Err(error) => break Err(error),
+                    }
                 };
                 for event in segments.finish() {
                     publish(event);
@@ -852,6 +998,71 @@ fn mark_listening(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn transient_open_failure_can_recover() {
+        let (_tx, mut rx) = oneshot::channel();
+        let mut attempts = 0;
+        let mut calls = 0;
+        let result = reconnect(
+            &mut rx,
+            &mut attempts,
+            |_| {},
+            async |_| {
+                calls += 1;
+                if calls == 1 {
+                    Err("连接 Soniox 超时。".into())
+                } else {
+                    Ok(Some(42))
+                }
+            },
+        )
+        .await;
+        assert_eq!(result, Ok(Some(42)));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn reconnect_offsets_both_lanes_and_preserves_missing_times() {
+        let mut event = StreamEvent::Transcript(
+            serde_json::from_value(serde_json::json!({
+                "session_id":"meeting","finished":false,"tokens":[
+                    {"text":"Hi","is_final":true,
+                     "translation_status":"original","start_ms":0,"end_ms":40},
+                    {"text":"你好","is_final":true,"start_ms":10,
+                     "translation_status":"translation"}
+                ]
+            }))
+            .unwrap(),
+        );
+        shift_times(&mut event, 4200);
+        let StreamEvent::Transcript(frame) = event else {
+            unreachable!()
+        };
+        assert_eq!(frame.tokens[0].start_ms, Some(4200));
+        assert_eq!(frame.tokens[0].end_ms, Some(4240));
+        assert_eq!(frame.tokens[1].start_ms, Some(4210));
+        assert_eq!(frame.tokens[1].end_ms, None);
+    }
+
+    #[tokio::test]
+    async fn retry_is_bounded_and_stop_cancels_backoff() {
+        let (tx, mut rx) = oneshot::channel();
+        let error: Result<(), String> = Err("连接 Soniox 超时。".into());
+        assert!(can_retry(&error, &rx, 0));
+        assert!(!can_retry(&error, &rx, 3));
+        assert!(!can_retry::<()>(&Err("认证失败".into()), &rx, 0));
+        tx.send(()).unwrap();
+        let result = reconnect::<()>(
+            &mut rx,
+            &mut 0,
+            |_| {},
+            async |_| panic!("must not open after stop"),
+        )
+        .await;
+        assert_eq!(result, Ok(None));
+        assert!(!can_retry(&error, &rx, 1));
+    }
 
     #[test]
     fn term_sampling_includes_opening_and_closing_within_budget() {

@@ -36,6 +36,16 @@ pub const SAMPLE_RATE: u32 = 24_000;
 const IO_TIMEOUT: Duration = Duration::from_secs(3);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(12);
 const FINISH_TIMEOUT: Duration = Duration::from_secs(8);
+pub fn retryable(error: &str) -> bool {
+    matches!(
+        error,
+        NETWORK_ERROR
+            | "连接 OpenAI 实时转录超时。"
+            | "向 OpenAI 发送数据超时。"
+            | "OpenAI 连接保活超时。"
+    )
+}
+
 const NETWORK_ERROR: &str = "与 OpenAI 实时转录的连接已中断。";
 const INVALID_RESPONSE: &str = "OpenAI 返回了无效的转录事件。";
 const MIN_SAMPLES: usize = SAMPLE_RATE as usize / 10;
@@ -146,7 +156,7 @@ fn current_draft_ends_sentence(
 pub struct Connection {
     socket: Socket,
     session_id: String,
-    position: u64,
+    pub(super) position: u64,
     idle_quiet: usize,
     pre_roll: Vec<u8>,
     turn: Option<Turn>,

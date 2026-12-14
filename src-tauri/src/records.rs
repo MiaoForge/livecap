@@ -293,6 +293,12 @@ impl Recorder {
         }
     }
 
+    pub fn mark_partial(&self, reason: &str) {
+        if let Ok(mut state) = self.state.lock() {
+            state.1.get_or_insert_with(|| reason.into());
+        }
+    }
+
     pub fn take(&self) -> (Vec<TranscriptEvent>, Option<String>) {
         self.state
             .lock()
@@ -314,6 +320,7 @@ pub struct StorageInfo {
     data_directory: String,
     database_path: String,
     recordings_directory: String,
+    available_bytes: Option<u64>,
     database_bytes: u64,
     recording_count: u64,
     recording_bytes: u64,
@@ -350,6 +357,7 @@ impl RecordingsDirectory {
             data_directory: data_directory.to_string_lossy().into_owned(),
             database_path: database_path.to_string_lossy().into_owned(),
             recordings_directory: self.0.to_string_lossy().into_owned(),
+            available_bytes: fs2::available_space(&self.0).ok(),
             database_bytes,
             recording_count,
             recording_bytes,
@@ -361,6 +369,10 @@ impl RecordingsDirectory {
 pub(crate) fn wav_id(name: &str) -> Option<Uuid> {
     name.strip_suffix(".wav")
         .and_then(|id| Uuid::parse_str(id).ok())
+}
+
+pub fn recording_minutes(bytes: u64, rate: u32) -> u64 {
+    bytes / (u64::from(rate) * 2 * 60)
 }
 
 pub struct WavWriter {
@@ -426,6 +438,12 @@ impl WavWriter {
             bytes,
         }
         .finish()
+    }
+
+    pub fn remaining_minutes(&self) -> Option<u64> {
+        let free = fs2::available_space(self.path.parent()?).ok()?;
+        let limit = u64::from(u32::MAX - 36 - self.bytes);
+        Some(recording_minutes(free.min(limit), self.rate))
     }
 
     pub fn append(&mut self, pcm: &[u8]) -> Result<(), &'static str> {
@@ -593,6 +611,10 @@ mod tests {
         writer.append(&[1, 2]).unwrap();
         let audio = writer.finish().unwrap().unwrap();
         let info = directory.info().unwrap();
+        assert!(info.available_bytes.is_some());
+        assert_eq!(recording_minutes(2_880_000, 24_000), 1);
+        assert_eq!(recording_minutes(3_840_000, 16_000), 2);
+        assert_eq!(recording_minutes(100, 16_000), 0);
         assert_eq!(info.data_directory, root.to_string_lossy());
         assert_eq!(info.database_path, database.to_string_lossy());
         assert_eq!(info.recording_count, 1);
