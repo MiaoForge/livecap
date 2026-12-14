@@ -15,10 +15,11 @@ main = next(w for w in config["app"]["windows"] if w["label"] == "main")
 
 # Check the actual controls after React renders and after changing modes.
 probe = """
-(() => {
+((width, height) => {
+  if (innerWidth !== width || innerHeight !== height)
+    return "unexpected viewport " + innerWidth + "x" + innerHeight;
   const cards = document.querySelectorAll(".native-mode-picker button");
   const meeting = cards[1];
-  if (!meeting) return "waiting for home";
   const visible = node => {
     if (!node) return false;
     const r = node.getBoundingClientRect();
@@ -26,7 +27,30 @@ probe = """
       r.right <= innerWidth && r.bottom <= innerHeight;
   };
   if (document.documentElement.scrollWidth > innerWidth)
-    return "horizontal overflow";
+    return location.hash + " horizontal overflow";
+  const pages = [
+    ["session", ".session-stop"],
+    ["records", ".records-empty .primary"],
+    ["usage", ".usage-empty"],
+    ["knowledge", ".knowledge-prepare .setup-footer .primary"],
+    ["settings", '[aria-label="会后自动分析"]'],
+  ];
+  const index = pages.findIndex(([page]) => location.hash === "#" + page);
+  if (index >= 0) {
+    const [page, selector] = pages[index];
+    const target = document.querySelector(selector);
+    if (page === "settings" && !target) {
+      const tabs = [...document.querySelectorAll(".settings-subnav button")];
+      tabs.find(tab => tab.textContent === "知识与存储")?.click();
+    }
+    if (!target || !target.offsetWidth) return "waiting for " + page;
+    target.scrollIntoView({block: "center", inline: "nearest"});
+    if (!visible(target)) return page + " control clipped";
+    if (index === pages.length - 1) return "ok";
+    location.hash = pages[index + 1][0];
+    return "leaving " + page;
+  }
+  if (!meeting) return "waiting for home";
   if (![...cards].every(visible)) return "mode picker clipped";
   if (!visible(document.querySelector(".native-start .primary")))
     return "start button clipped";
@@ -36,19 +60,25 @@ probe = """
     meeting.click();
     return "waiting for meeting mode";
   }
-  return visible(document.querySelector(".launch-topic-input"))
-    ? "ok" : "meeting topic clipped";
-})()
+  if (!visible(document.querySelector(".launch-topic-input")))
+    return "meeting topic clipped";
+  location.hash = pages[0][0];
+  return "leaving home";
+})(%d, %d)
 """
 
 
 def check(width, height):
     if main["minWidth"] > width or main["minHeight"] > height:
         raise RuntimeError("Native minimum size prevents compact layout")
-    window = Gtk.Window()
+    # Tiling compositors can override every requested window size.
+    window = Gtk.OffscreenWindow()
     window.set_default_size(width, height)
     context = WebKit2.WebContext.new_ephemeral()
     view = WebKit2.WebView.new_with_context(context)
+    view.get_settings().set_hardware_acceleration_policy(
+        WebKit2.HardwareAccelerationPolicy.NEVER
+    )
     view.get_settings().set_allow_file_access_from_file_urls(True)
     window.add(view)
     window.show_all()
@@ -63,7 +93,9 @@ def check(width, height):
             GLib.timeout_add(100, measure)
 
     def measure():
-        view.evaluate_javascript(probe, -1, None, None, None, measured)
+        view.evaluate_javascript(
+            probe % (width, height), -1, None, None, None, measured
+        )
 
     view.load_html(html, dist.as_uri() + "/")
     GLib.timeout_add(100, measure)
