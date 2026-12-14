@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 pub struct CaptionWindowPlacement {
-    compositor_managed: bool,
+    pub(crate) compositor_managed: bool,
 }
 
 impl CaptionWindowPlacement {

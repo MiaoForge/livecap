@@ -17,6 +17,7 @@ mod record_ai;
 mod recording_stream;
 mod records;
 mod session;
+mod shortcuts;
 mod soniox;
 mod storage;
 mod terms;
@@ -40,10 +41,18 @@ pub fn run() {
             "recording",
             recording_stream::handle,
         )
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(Sessions::default())
         .manage(Generation::default())
         .setup(|app| {
-            app.manage(CaptionWindowPlacement::detect());
+            let placement = CaptionWindowPlacement::detect();
+            if !placement.compositor_managed {
+                // Registration can fail on desktops without a hotkey service.
+                let _ = app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new().build(),
+                );
+            }
+            app.manage(placement);
             if commands::updater_configured(app.handle()) {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -84,6 +93,7 @@ pub fn run() {
             _ => (),
         })
         .invoke_handler(tauri::generate_handler![
+            shortcuts::copy_caption,
             commands::caption_window_uses_compositor,
             commands::app_update_info,
             commands::settings::load_settings,

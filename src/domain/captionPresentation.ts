@@ -84,3 +84,15 @@ export function selectOverlayText(
     pending: mode === "both" ? live.sourceInProgress?.segment.text : undefined,
   };
 }
+
+export function captionCopy(
+  { original, translation }: ReturnType<typeof selectOverlayText>,
+  translationFirst: boolean,
+) {
+  const lines = translationFirst
+    ? [translation, original]
+    : [original, translation];
+  return [...new Set(lines.map((line) => line?.trim()).filter(Boolean))].join(
+    "\n",
+  );
+}

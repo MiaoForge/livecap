@@ -815,6 +815,8 @@ async fn run(
             }
         }
     };
+    let shortcuts = matches!(ready, Ok(true))
+        .then(|| crate::shortcuts::SessionShortcuts::register(app, mode));
     let result = match ready {
         Ok(listening) => match &mut connection {
             Connection::Soniox(socket) => {
@@ -942,6 +944,7 @@ async fn run(
         Err(error) => Err(error),
     };
     drop(capture_guard);
+    drop(shortcuts);
     // An OS-level audio call cannot be interrupted. Keep the session slot
     // occupied until the worker exits, with the provider connection already closed.
     match connection {

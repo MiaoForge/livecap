@@ -1,11 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { GripHorizontal, Pause, Play, Square, X } from "lucide-react";
+import {
+  Copy,
+  Snowflake,
+  GripHorizontal,
+  Pause,
+  Play,
+  Square,
+  X,
+} from "lucide-react";
 import { api, defaults } from "../../api/client";
 import type { Settings } from "../../api/client";
 import type { CaptionState } from "../../domain/captions";
-import { selectOverlayText } from "../../domain/captionPresentation";
+import {
+  selectOverlayText,
+  captionCopy,
+} from "../../domain/captionPresentation";
 import { formatError, isActiveSessionStatus } from "../../lib/format";
 import { useNotify } from "../../components/Notifications";
 import { languageName } from "../settings/ProductSettings";
@@ -124,15 +135,38 @@ export function CaptionWindow() {
     settings: defaults,
     mode: "subtitle",
   });
+  const [frozen, setFrozen] = useState<CaptionSnapshot["text"] | null>(null);
+  const visible = frozen ?? snapshot.text;
+  function action(key: string) {
+    if (!["listening", "paused"].includes(snapshot.status.state)) return;
+    if (key === "freeze" && snapshot.mode === "subtitle") {
+      setFrozen((previous) => (previous ? null : snapshot.text));
+    } else if (key === "copy") {
+      const text = captionCopy(visible, snapshot.settings.translationFirst);
+      if (!text) return notify("还没有可复制的字幕。", "info");
+      void api("copy_caption", { text }).then(
+        () => notify("已复制字幕。", "info"),
+        (reason) => notify(formatError(reason)),
+      );
+    }
+  }
+  const shortcut = useEffectEvent(action);
   useEffect(() => {
+    const keys = listen<string>("caption-action", (e) => shortcut(e.payload));
     const subscription = listen<CaptionSnapshot>(
       "livecap-caption-state",
       (event) => {
+        if (
+          event.payload.status.state !== "listening" ||
+          event.payload.mode !== "subtitle"
+        )
+          setFrozen(null);
         setSnapshot(event.payload);
       },
     );
     void subscription.then(() => emit("livecap-caption-ready"));
     return () => {
+      void keys.then((unlisten) => unlisten());
       void subscription.then((unlisten) => unlisten());
     };
   }, []);
@@ -178,10 +212,29 @@ export function CaptionWindow() {
       >
         <span className="caption-window-state">
           <i className={running ? "live" : ""} />
-          {label}
+          {frozen ? "已冻结 · 仍在收音" : label}
         </span>
         <GripHorizontal className="caption-grip" size={18} aria-hidden="true" />
         <div className="caption-window-controls">
+          {["listening", "paused"].includes(status.state) && (
+            <button
+              aria-label="复制当前字幕"
+              title="复制当前字幕 (Ctrl+Alt+C)"
+              onClick={() => action("copy")}
+            >
+              <Copy size={13} />
+            </button>
+          )}
+          {snapshot.mode === "subtitle" && status.state === "listening" && (
+            <button
+              aria-label="冻结字幕"
+              aria-pressed={!!frozen}
+              title="冻结或恢复字幕显示，继续收音 (Ctrl+Alt+F)"
+              onClick={() => action("freeze")}
+            >
+              {frozen ? <Play size={13} /> : <Snowflake size={13} />}
+            </button>
+          )}
           {snapshot.mode === "meeting" &&
             ["listening", "paused"].includes(status.state) && (
               <button
@@ -219,7 +272,7 @@ export function CaptionWindow() {
           </button>
         </div>
       </header>
-      <Captions snapshot={snapshot} />
+      <Captions snapshot={{ ...snapshot, text: visible }} />
     </main>
   );
 }

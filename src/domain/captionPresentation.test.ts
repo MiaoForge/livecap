@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { selectLiveCaptions, selectOverlayText } from "./captionPresentation";
+import {
+  captionCopy,
+  selectLiveCaptions,
+  selectOverlayText,
+} from "./captionPresentation";
 import {
   applyCaptionTokens,
   createCaptionState,
@@ -194,4 +198,12 @@ it("does not pair a retained translation with unrelated newer speech", () => {
     source("new", "Next", 1, true),
   ]);
   expect(selectOverlayText(state, "zh")).toEqual({ original: "Next" });
+});
+
+it("copies the displayed pair in reading order without pending speech", () => {
+  const text = { original: "Hi", translation: "你好", pending: "Next" };
+  expect(captionCopy(text, true)).toBe("你好\nHi");
+  expect(captionCopy(text, false)).toBe("Hi\n你好");
+  expect(captionCopy({ ...text, translation: "Hi" }, true)).toBe("Hi");
+  expect(captionCopy({ ...text, original: undefined }, false)).toBe("你好");
 });
