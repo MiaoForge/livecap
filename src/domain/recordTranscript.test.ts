@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 import { createCaptionState } from "./captions";
-import { correctedSource, recordTranscript } from "./recordTranscript";
+import {
+  correctedTimes,
+  correctedSource,
+  recordTranscript,
+} from "./recordTranscript";
 
 function recording() {
   const state = createCaptionState();
@@ -64,4 +68,16 @@ it("honors a later full correction even with older paragraph edits", () => {
       transcript: "Legacy text",
     },
   );
+});
+
+it("keeps exact source times through multiline paragraph corrections", () => {
+  const first = recording().confirmed[0];
+  const times = correctedTimes(
+    [
+      { ...first, startMs: 65042 },
+      { ...first, id: "later", startMs: undefined },
+    ],
+    { s1: { text: "first\n\nsecond" } },
+  );
+  expect(times).toEqual([65042, 65042, null]);
 });

@@ -94,6 +94,8 @@ pub struct RecordDetail {
     #[serde(default)]
     pub diagram: Option<RecordDiagram>,
     pub transcript_text: Option<String>,
+    #[serde(skip)]
+    pub transcript_times: Vec<Option<u64>>,
     pub transcript_events: Vec<TranscriptEvent>,
     pub legacy_content: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,6 +159,7 @@ pub struct RecordDraft {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecordPatch {
+    pub transcript_times: Option<Vec<Option<u64>>>,
     pub title: Option<String>,
     pub notes: Option<String>,
     pub transcript_text: Option<String>,
@@ -165,6 +168,19 @@ pub struct RecordPatch {
 
 impl RecordPatch {
     pub fn validate(&mut self) -> Result<(), String> {
+        if let Some(times) = &self.transcript_times
+            && (self.segment_edits.is_none()
+                || self
+                    .transcript_text
+                    .as_deref()
+                    .unwrap_or_default()
+                    .lines()
+                    .filter(|line| !line.trim().is_empty())
+                    .count()
+                    != times.len())
+        {
+            return Err("校对段落与时间位置不匹配。".into());
+        }
         if let Some(edits) = &self.segment_edits {
             if self.transcript_text.is_none() {
                 return Err("保存段落校对时需同时提供校对后的原文。".into());
@@ -668,6 +684,7 @@ mod tests {
     #[test]
     fn record_patch_validation_enforces_bounds_and_sanitizes_title() {
         let mut valid = RecordPatch {
+            transcript_times: None,
             title: Some("  Weekly Sync  ".into()),
             notes: Some("Summary".into()),
             transcript_text: None,
@@ -677,6 +694,7 @@ mod tests {
         assert_eq!(valid.title.as_deref(), Some("Weekly Sync"));
 
         let mut empty_title = RecordPatch {
+            transcript_times: None,
             title: Some("   ".into()),
             notes: None,
             transcript_text: None,
@@ -685,6 +703,7 @@ mod tests {
         assert!(empty_title.validate().is_err());
 
         let mut edits_without_text = RecordPatch {
+            transcript_times: None,
             title: None,
             notes: None,
             transcript_text: None,
@@ -693,6 +712,7 @@ mod tests {
         assert!(edits_without_text.validate().is_err());
 
         let mut oversized_title = RecordPatch {
+            transcript_times: None,
             title: Some("a".repeat(121)),
             notes: None,
             transcript_text: None,

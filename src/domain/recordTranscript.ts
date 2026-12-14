@@ -18,6 +18,17 @@ export function correctedSource(originals: CaptionSegment[], edits: Edits) {
     .join("\n");
 }
 
+// Each non-empty line is one AI source, including multiline corrections.
+export function correctedTimes(originals: CaptionSegment[], edits: Edits) {
+  return originals.flatMap((segment) => {
+    const text = edits[segment.id]?.text ?? segment.text;
+    return text
+      .split("\n")
+      .filter((line, index) => !index || line.trim())
+      .map(() => segment.startMs ?? null);
+  });
+}
+
 export function recordTranscript(
   state: CaptionState,
   edits: Edits | undefined,

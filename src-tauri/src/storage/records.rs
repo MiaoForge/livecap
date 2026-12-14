@@ -199,6 +199,23 @@ impl Storage {
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
         if patch.transcript_text.is_some() {
             let previous = read_record(&transaction, id)?;
+            // A later free-form rewrite invalidates the paragraph mapping.
+            transaction
+                .execute(
+                    "DELETE FROM record_transcript_times WHERE record_id=?1",
+                    [id],
+                )
+                .map_err(|_| STORAGE_ERROR)?;
+            if let Some(times) = patch.transcript_times {
+                let data =
+                    serde_json::to_string(&times).map_err(|_| STORAGE_ERROR)?;
+                transaction
+                    .execute(
+                        "INSERT INTO record_transcript_times VALUES (?1,?2)",
+                        params![id, data],
+                    )
+                    .map_err(|_| STORAGE_ERROR)?;
+            }
             if !previous.notes.is_empty() {
                 let data = serde_json::to_string(&previous.note_sources)
                     .map_err(|_| STORAGE_ERROR)?;
@@ -399,6 +416,7 @@ impl Storage {
             "record_note_sources",
             "record_diagrams",
             "record_segment_edits",
+            "record_transcript_times",
             "record_drafts",
         ] {
             transaction
@@ -488,6 +506,7 @@ impl Storage {
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
         for table in [
             "record_segment_edits",
+            "record_transcript_times",
             "record_drafts",
             "record_insights",
             "record_note_sources",
@@ -571,6 +590,7 @@ fn read_record(
                 |row| {
                     Ok(RecordDetail {
                         draft: None,
+                        transcript_times: Vec::new(),
                         summary: legacy_summary(row)?,
                         notes: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                         transcript_text: row.get(6)?,
@@ -594,6 +614,7 @@ fn read_record(
                 |row| {
                     Ok(RecordDetail {
                         draft: None,
+                        transcript_times: Vec::new(),
                         summary: record_summary(row)?,
                         notes: row.get(8)?,
                         transcript_text: row.get(9)?,
@@ -611,6 +632,16 @@ fn read_record(
     };
     let mut record =
         record.map_err(|_| STORAGE_ERROR)?.ok_or("记录不存在。")?;
+    record.transcript_times = connection
+        .query_row(
+            "SELECT data FROM record_transcript_times WHERE record_id=?1",
+            [id],
+            |row| json_column(row, 0),
+        )
+        .optional()
+        .map_err(|_| STORAGE_ERROR)?
+        .flatten()
+        .unwrap_or_default();
     record.draft = connection
         .query_row(
             "SELECT notes,transcript FROM record_drafts WHERE record_id=?1

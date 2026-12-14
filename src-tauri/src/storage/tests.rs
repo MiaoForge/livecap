@@ -486,6 +486,20 @@ fn existing_note_citations_resolve_from_confirmed_originals_and_survive_transcri
         )
         .unwrap();
     assert_eq!(existing.note_sources, vec![Some(6000), Some(21000)]);
+    let patch = serde_json::from_value(serde_json::json!({
+        "transcriptText":"[00:06] A：edited\n[00:21] B：second",
+        "segmentEdits":{"s1":{"text":"edited"}},
+        "transcriptTimes":[6000,21000]
+    }))
+    .unwrap();
+    storage.update_record(id, patch).unwrap();
+    let edited = storage.get_record(id).unwrap();
+    assert_eq!(
+        crate::record_ai::Input::from_record(&edited)
+            .unwrap()
+            .source_times(),
+        [Some(6000), Some(21000)]
+    );
     let corrected = storage
         .update_record(
             id,
@@ -495,6 +509,7 @@ fn existing_note_citations_resolve_from_confirmed_originals_and_survive_transcri
             },
         )
         .unwrap();
+    assert!(corrected.transcript_times.is_empty());
     assert_eq!(corrected.note_sources, existing.note_sources);
     assert_eq!(corrected.notes, notes);
 }

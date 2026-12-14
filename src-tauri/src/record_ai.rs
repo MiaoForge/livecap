@@ -48,8 +48,14 @@ impl Input {
             .as_ref()
             .or(record.legacy_content.as_ref())
         {
-            for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                if !input.push(line, None, &mut remaining) {
+            for (index, line) in text
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .enumerate()
+            {
+                let start =
+                    record.transcript_times.get(index).copied().flatten();
+                if !input.push(line, start, &mut remaining) {
                     break;
                 }
             }

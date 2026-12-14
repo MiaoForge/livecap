@@ -22,6 +22,7 @@ import {
 } from "../../domain/recordSearch";
 import {
   correctedSource,
+  correctedTimes,
   recordTranscript,
 } from "../../domain/recordTranscript";
 import { RecordOverview, recordOverview, timelineText } from "./RecordOverview";
@@ -239,7 +240,10 @@ export function RecordView({
   const pendingSave = useRef(Promise.resolve(true));
   function save(
     patch: Partial<
-      Pick<RecordDetail, "title" | "notes" | "transcriptText" | "segmentEdits">
+      Pick<
+        RecordDetail,
+        "title" | "notes" | "transcriptText" | "segmentEdits"
+      > & { transcriptTimes: (number | null)[] }
     >,
   ) {
     pendingSave.current = pendingSave.current.then(async () => {
@@ -1023,7 +1027,13 @@ export function RecordView({
                   },
                 };
                 const source = correctedSource(originals, edits);
-                if (await save({ segmentEdits: edits, transcriptText: source }))
+                if (
+                  await save({
+                    segmentEdits: edits,
+                    transcriptText: source,
+                    transcriptTimes: correctedTimes(originals, edits),
+                  })
+                )
                   setSegmentEdit(null);
                 setSavingText(false);
               }}
