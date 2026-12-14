@@ -53,10 +53,7 @@ export function Workspace() {
   const overlayPlaced = useRef(false);
   const [compositorManagesCaptions, setCompositorManagesCaptions] =
     useState(false);
-  const modeRef = useRef(mode);
-  useEffect(() => {
-    modeRef.current = mode;
-  }, [mode]);
+  const running = useRef<{ id: string; mode: typeof mode } | null>(null);
   const [learned, setLearned] = useState<LearnedTerm[]>([]);
   const [meetingTopic, setMeetingTopic] = useState("");
   const recordRequest = useRef(0);
@@ -162,11 +159,13 @@ export function Workspace() {
             .then((window) => window?.hide())
             .catch(fail);
         }
-        if (
-          ["idle", "error"].includes(e.payload.state) &&
-          modeRef.current === "subtitle"
-        )
-          setCaptions(createCaptionState());
+        if (["idle", "error"].includes(e.payload.state)) {
+          if (running.current?.mode === "subtitle") {
+            setCaptions(createCaptionState());
+            setLearned([]);
+          }
+          running.current = null;
+        }
         if (e.payload.message) notify(e.payload.message);
       }),
       listen<TranscriptFrame>("transcript", (e) =>
@@ -180,8 +179,12 @@ export function Workspace() {
         if (e.payload.sessionId === snapshotRef.current?.sessionId)
           setLiveSummary(e.payload);
       }),
-      listen<{ candidates: LearnedTerm[] }>("session-terms", (e) =>
-        setLearned(e.payload.candidates),
+      listen<{ session_id: string; candidates: LearnedTerm[] }>(
+        "session-terms",
+        ({ payload }) => {
+          if (running.current?.id === payload.session_id)
+            setLearned(payload.candidates);
+        },
       ),
       listen<string>("translation-warning", (e) =>
         notify(e.payload, "warning"),
@@ -285,9 +288,12 @@ export function Workspace() {
     }
   }
   async function start() {
+    if (running.current || busy || active) return;
     setConsent(false);
     setBusy(true);
     const next = createCaptionState();
+    running.current = { id: next.sessionId, mode };
+    setLearned([]);
     setCaptions(next);
     setUsage(null);
     setLiveSummary(null);
@@ -301,9 +307,12 @@ export function Workspace() {
         mode,
         meetingTopic: mode === "meeting" ? meetingTopic.trim() : undefined,
       });
-      setPage("session");
-      await overlay();
+      if (running.current?.id === next.sessionId) {
+        setPage("session");
+        await overlay().catch(fail);
+      }
     } catch (e) {
+      if (running.current?.id === next.sessionId) running.current = null;
       fail(e);
     } finally {
       setBusy(false);
@@ -399,6 +408,14 @@ export function Workspace() {
       />
     );
   }
+  const prepareMeeting =
+    active || busy
+      ? undefined
+      : () => {
+          if (running.current) return;
+          setMode("meeting");
+          nav("home");
+        };
   const archiveError = archive.failed && (
     <p role="alert">
       记录加载失败。{archive.data && "当前显示上次加载的记录。"}
@@ -492,7 +509,7 @@ export function Workspace() {
                   </header>
                   <div className="native-mode-picker">
                     <button
-                      disabled={active}
+                      disabled={active || busy}
                       className={mode === "subtitle" ? "selected" : ""}
                       aria-pressed={mode === "subtitle"}
                       onClick={() => setMode("subtitle")}
@@ -511,7 +528,7 @@ export function Workspace() {
                       <p>观看视频或直播时，悬浮显示双语字幕</p>
                     </button>
                     <button
-                      disabled={active}
+                      disabled={active || busy}
                       className={mode === "meeting" ? "selected" : ""}
                       aria-pressed={mode === "meeting"}
                       onClick={() => setMode("meeting")}
@@ -540,7 +557,7 @@ export function Workspace() {
                         aria-label="会议主题或关键词"
                         maxLength={160}
                         value={meetingTopic}
-                        disabled={active}
+                        disabled={active || busy}
                         onChange={(e) => setMeetingTopic(e.target.value)}
                         placeholder="添加会议主题或关键词（可选）…"
                       />
@@ -617,10 +634,7 @@ export function Workspace() {
                           records={records.slice(0, 3)}
                           open={openRecord}
                           onDelete={requestDeleteRecord}
-                          onStart={() => {
-                            setMode("meeting");
-                            nav("home");
-                          }}
+                          onStart={prepareMeeting}
                         />
                       )}
                     </section>
@@ -669,10 +683,7 @@ export function Workspace() {
                       search={{ view: archiveView, change: setArchiveView }}
                       open={openRecord}
                       onDelete={requestDeleteRecord}
-                      onStart={() => {
-                        setMode("meeting");
-                        nav("home");
-                      }}
+                      onStart={prepareMeeting}
                     />
                   )}
                 </>

@@ -66,3 +66,13 @@ it("applies search and filters before sorting and limiting rows", () => {
   expect(render({ kind: "部分记录" })).not.toContain("Review #204!");
   expect(records[0].id).toBe(1);
 });
+
+it("hides the meeting shortcut while another session owns the mode", () => {
+  const props = { records: [], open: vi.fn(), onDelete: vi.fn() };
+  expect(renderToStaticMarkup(<RecordList {...props} />)).not.toContain(
+    "开始会议",
+  );
+  expect(
+    renderToStaticMarkup(<RecordList {...props} onStart={vi.fn()} />),
+  ).toContain("开始会议");
+});

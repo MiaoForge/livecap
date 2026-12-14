@@ -60,7 +60,7 @@ export function RecordList({
   onStart,
 }: {
   search?: { view: ArchiveView; change: (next: ArchiveView) => void };
-  onStart: () => void;
+  onStart?: () => void;
   onDelete: (record: RecordSummary) => void;
   records: RecordSummary[];
   open: (id: number) => void;
@@ -182,9 +182,11 @@ export function RecordList({
             <FileText />
             <h2>还没有会议记录</h2>
             <p>结束一次会议翻译后，录音、原文、译文与纪要会显示在这里。</p>
-            <button className="primary" onClick={onStart}>
-              开始会议
-            </button>
+            {onStart && (
+              <button className="primary" onClick={onStart}>
+                开始会议
+              </button>
+            )}
           </div>
         )}
         {search && visible.length < rows.length && (

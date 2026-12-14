@@ -43,6 +43,18 @@ struct Slot {
     closing: bool,
 }
 
+impl Slot {
+    fn finish(&mut self) -> bool {
+        let Some(active) = self.active.take() else {
+            return false;
+        };
+        if active.mode == SessionMode::Subtitle {
+            self.terms = None;
+        }
+        active.close_main
+    }
+}
+
 struct Active {
     stop: Option<oneshot::Sender<()>>,
     capture_stop: Arc<AtomicBool>,
@@ -343,8 +355,7 @@ impl Sessions {
             let sessions = app.state::<Sessions>();
             let mut close_main = false;
             if let Ok(mut slot) = sessions.0.lock() {
-                close_main =
-                    slot.active.take().is_some_and(|active| active.close_main);
+                close_main = slot.finish();
                 match result {
                     Ok(()) => status(&app, "idle", None),
                     Err(message) => status(&app, "error", Some(message)),
@@ -800,6 +811,26 @@ fn mark_listening(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopping_subtitles_drops_temporary_terms_even_on_close() {
+        let mut slot = Slot {
+            active: Some(Active {
+                stop: None,
+                capture_stop: Arc::new(AtomicBool::new(true)),
+                close_main: true,
+                mode: SessionMode::Subtitle,
+                listening: false,
+                audio: Weak::new(),
+            }),
+            terms: Some(Arc::new(SessionTerms::new("one".into(), &[], |_| {}))),
+            closing: true,
+        };
+        let terms = Arc::downgrade(slot.terms.as_ref().unwrap());
+        assert!(slot.finish());
+        assert!(terms.upgrade().is_none());
+        assert!(slot.active.is_none());
+    }
 
     #[test]
     fn pause_requires_a_listening_meeting_and_cannot_resume_after_stop() {
