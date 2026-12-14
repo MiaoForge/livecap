@@ -55,7 +55,6 @@ pub fn run() {
                 directory.join("credentials.json"),
             ));
             let storage = Storage::open(&directory.join("livecap.sqlite3"))?;
-            storage.recover_meetings(&recordings);
             app.manage(RecordingsDirectory(recordings));
             app.manage(storage);
             Ok(())
@@ -104,6 +103,7 @@ pub fn run() {
             commands::knowledge::remove_knowledge_entry,
             commands::knowledge::clear_knowledge,
             commands::knowledge::open_knowledge_source,
+            commands::records::recover_meetings,
             commands::records::list_records,
             commands::records::delete_record,
             commands::records::list_usage,

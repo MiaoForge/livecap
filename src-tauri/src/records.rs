@@ -209,12 +209,19 @@ pub struct NewRecord {
 pub struct Recorder {
     state: Mutex<(Vec<TranscriptEvent>, Option<String>)>,
     pub journal: Journal,
+    on_failure: Box<dyn Fn() + Send + Sync>,
+    warned: std::sync::atomic::AtomicBool,
 }
 
 impl Recorder {
-    pub fn new(journal: Journal) -> Self {
+    pub fn new(
+        journal: Journal,
+        on_failure: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         Self {
             journal,
+            on_failure: Box::new(on_failure),
+            warned: Default::default(),
             state: Mutex::default(),
         }
     }
@@ -238,6 +245,12 @@ impl Recorder {
                         finished: event.finished,
                     };
                     if self.journal.append(&frame).is_err() {
+                        if !self
+                            .warned
+                            .swap(true, std::sync::atomic::Ordering::Relaxed)
+                        {
+                            (self.on_failure)();
+                        }
                         state.1.get_or_insert_with(|| {
                             "会议恢复数据写入失败，请检查磁盘空间。".into()
                         });
@@ -317,7 +330,7 @@ impl RecordingsDirectory {
     }
 }
 
-fn wav_id(name: &str) -> Option<Uuid> {
+pub(crate) fn wav_id(name: &str) -> Option<Uuid> {
     name.strip_suffix(".wav")
         .and_then(|id| Uuid::parse_str(id).ok())
 }
@@ -617,8 +630,10 @@ mod tests {
 
     #[test]
     fn archives_confirmed_tokens_including_late_final_translation() {
-        let recorder =
-            Recorder::new(Journal::create(&std::env::temp_dir()).unwrap());
+        let recorder = Recorder::new(
+            Journal::create(&std::env::temp_dir()).unwrap(),
+            || {},
+        );
         let event = |text: &str, is_final: bool| {
             StreamEvent::Transcript(
                 serde_json::from_value(serde_json::json!({

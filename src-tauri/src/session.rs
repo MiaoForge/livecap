@@ -236,7 +236,13 @@ impl Sessions {
                 settings.target_language,
                 rate,
             )?;
-            Some(Arc::new(Recorder::new(journal)))
+            let window = app.clone();
+            Some(Arc::new(Recorder::new(journal, move || {
+                let _ = window.emit(
+                    "translation-warning",
+                    "会议恢复日志写入失败，请检查磁盘空间并尽快保存会议。",
+                );
+            })))
         } else {
             None
         };
@@ -475,10 +481,6 @@ fn finalize_archive(
     if let Some(recorder) = archive.recorder {
         let journal = &recorder.journal;
         let (events, translation_error) = recorder.take();
-        if archive.audio.is_none() && events.is_empty() && result.is_ok() {
-            *result = app.state::<Storage>().discard_empty(journal);
-            return (None, None);
-        }
         // Keep the journal if finalizing a nonempty WAV failed.
         if archive.audio.is_none() && result.is_err() {
             let path = app
@@ -488,6 +490,12 @@ fn finalize_archive(
             if path.exists() {
                 return (None, None);
             }
+        }
+        if archive.audio.is_none() && events.is_empty() {
+            if let Err(error) = app.state::<Storage>().discard_empty(journal) {
+                *result = Err(error);
+            }
+            return (None, None);
         }
         let transcript = collect_transcript
             .then(|| {

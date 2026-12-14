@@ -6,16 +6,28 @@ use crate::{
         StorageInfo, UsageEntry,
     },
     session,
-    storage::{KnowledgeUsageEntry, Storage},
+    storage::{KnowledgeUsageEntry, RecoveryReport, Storage},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+
+#[tauri::command]
+pub async fn recover_meetings(
+    app: AppHandle,
+) -> Result<RecoveryReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Storage>()
+            .recover_meetings(&app.state::<RecordingsDirectory>().0)
+    })
+    .await
+    .map_err(|_| "无法检查未完成的会议。".into())
+}
 
 #[tauri::command]
 pub async fn delete_record(
     storage: State<'_, Storage>,
     directory: State<'_, RecordingsDirectory>,
     id: i64,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     storage.delete_record(id, &directory.0)
 }
 

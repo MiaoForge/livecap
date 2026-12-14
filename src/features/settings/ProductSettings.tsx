@@ -220,6 +220,9 @@ export function ProductSettings({
   fail,
   initialTab = "general",
   onSaved,
+  recovery,
+  recovering,
+  onRecover,
 }: {
   settings: Settings;
   setSettings: (s: Settings) => void;
@@ -231,6 +234,9 @@ export function ProductSettings({
   fail: (e: unknown) => void;
   initialTab?: string;
   onSaved?: () => void;
+  recovery?: string;
+  recovering?: boolean;
+  onRecover?: () => void;
 }) {
   const [tab, setTab] = useState(initialTab),
     [key, setKey] = useState(""),
@@ -255,7 +261,7 @@ export function ProductSettings({
       }>("storage_info")
         .then(setStorage)
         .catch(fail);
-  }, [tab]);
+  }, [tab, recovering]);
   useEffect(() => {
     if (!desktop) return;
     if (!mounted.current) {
@@ -609,6 +615,20 @@ export function ProductSettings({
               </Row>
               <Row title="会议翻译" description="录音、文字与纪要保存在本机">
                 <span className="quiet-badge">自动归档</span>
+              </Row>
+              <Row
+                title="会议恢复与清理"
+                description={
+                  recovery || "找回意外中断的会议，并重试未完成的录音删除。"
+                }
+              >
+                <button
+                  className="small"
+                  disabled={!desktop || recovering || active}
+                  onClick={onRecover}
+                >
+                  {recovering ? "检查中…" : "重新检查"}
+                </button>
               </Row>
               <Row title="录音空间">
                 <span>

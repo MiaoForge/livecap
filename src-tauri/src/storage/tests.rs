@@ -193,7 +193,27 @@ fn deleting_records_removes_audio_and_related_data_but_preserves_usage() {
             params![audio_name, id],
         )
         .unwrap();
-    storage.delete_record(id, &directory).unwrap();
+    storage.connection().unwrap().execute_batch(
+        "CREATE TRIGGER block_cleanup BEFORE INSERT ON pending_audio_deletions
+         BEGIN SELECT RAISE(ABORT, 'cannot queue'); END;"
+    ).unwrap();
+    assert!(storage.delete_record(id, &directory).is_err());
+    assert!(storage.get_record(id).is_ok());
+    assert!(directory.join(&audio_name).exists());
+    storage
+        .connection()
+        .unwrap()
+        .execute_batch("DROP TRIGGER block_cleanup;")
+        .unwrap();
+    // A temporary filesystem error leaves durable work after commit.
+    let path = directory.join(&audio_name);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(storage.delete_record(id, &directory).unwrap());
+    assert_eq!(storage.recover_meetings(&directory).deletions, 1);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, b"audio").unwrap();
+    assert_eq!(storage.recover_meetings(&directory).deletions, 0);
     assert!(!directory.join(&audio_name).exists());
     storage.delete_record(legacy, &directory).unwrap();
     assert!(storage.delete_record(id, &directory).is_err());

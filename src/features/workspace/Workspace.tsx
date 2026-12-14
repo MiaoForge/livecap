@@ -77,6 +77,41 @@ export function Workspace() {
     removeRecord,
   } = useWorkspaceData(page === "usage" && !record);
   const records = archive.data ?? [];
+  const [recovery, setRecovery] = useState("");
+  const [recovering, setRecovering] = useState(false);
+  const checkingStorage = useRef(false);
+  async function recover(manual = false) {
+    if (checkingStorage.current) return;
+    checkingStorage.current = true;
+    setRecovering(true);
+    try {
+      const { recovered, failed, deletions } = await api<{
+        recovered: number;
+        failed: number;
+        deletions: number;
+      }>("recover_meetings");
+      const message = [
+        recovered && `已恢复 ${recovered} 场会议，请在记录中查看。`,
+        failed && `${failed} 项恢复检查失败，原文件已保留。`,
+        deletions && `${deletions} 个录音文件尚未删除。`,
+      ]
+        .filter(Boolean)
+        .join("");
+      setRecovery(message);
+      if (message || manual)
+        notify(
+          message || "检查完成，没有待处理的会议。",
+          failed || deletions ? "warning" : "info",
+        );
+      if (recovered) archive.invalidate();
+    } catch (error) {
+      setRecovery(formatError(error));
+      fail(error);
+    } finally {
+      setRecovering(false);
+      checkingStorage.current = false;
+    }
+  }
   const [libraries, setLibraries] = useState<KnowledgeLibrary[]>([]);
   const [libraryId, setLibraryId] = useState<string | null>(null);
   const selectedLibrary =
@@ -228,6 +263,7 @@ export function Workspace() {
           void emit("livecap-caption-state", snapshotRef.current);
       }),
     ];
+    void recover();
     void loadStartupResources({
       settings: () => api<Settings>("load_settings"),
       openaiKey: () => api<boolean>("has_api_key", { provider: "openai" }),
@@ -348,7 +384,14 @@ export function Workspace() {
     if (!deleteRecord || deletingRecord) return;
     setDeletingRecord(true);
     try {
-      await api("delete_record", { id: deleteRecord.id });
+      const pending = await api<boolean>("delete_record", {
+        id: deleteRecord.id,
+      });
+      if (pending) {
+        const message = "记录已删除，录音文件待清理。可在知识与存储中重试。";
+        setRecovery(message);
+        notify(message, "warning");
+      }
       removeRecord(deleteRecord.id);
       setRecord((current) =>
         current?.id === deleteRecord.id ? null : current,
@@ -724,6 +767,9 @@ export function Workspace() {
                     <p role="alert">配置加载失败，请重新启动应用重试。</p>
                   ) : (
                     <ProductSettings
+                      recovery={recovery}
+                      recovering={recovering}
+                      onRecover={() => void recover(true)}
                       initialTab={settingsTab}
                       settings={settings}
                       setSettings={setSettings}

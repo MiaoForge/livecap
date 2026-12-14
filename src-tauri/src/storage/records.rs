@@ -54,7 +54,7 @@ impl Storage {
             .take(64)
             .collect::<String>();
         let title = if title.is_empty() {
-            "字幕会话"
+            "未命名会议"
         } else {
             &title
         };
@@ -328,7 +328,7 @@ impl Storage {
         &self,
         id: i64,
         directory: &Path,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let mut connection = self.connection()?;
         let transaction =
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
@@ -357,6 +357,7 @@ impl Storage {
                 )
                 .map_err(|_| STORAGE_ERROR)?;
         }
+        let mut queued = None;
         if id < 0 {
             let legacy_id = id.checked_neg().ok_or("记录不存在。")?;
             transaction
@@ -380,11 +381,19 @@ impl Storage {
                 .execute("DELETE FROM records WHERE id = ?1", [id])
                 .map_err(|_| STORAGE_ERROR)?;
             if let Some(name) = audio {
-                crate::records::delete_audio(directory, &name)?;
+                crate::records::wav_id(&name).ok_or("无效录音文件名。")?;
+                transaction.execute(
+                    "INSERT OR IGNORE INTO pending_audio_deletions VALUES (?1)",
+                    [&name],
+                ).map_err(|_| STORAGE_ERROR)?;
+                queued = Some(name);
             }
         }
         transaction.commit().map_err(|_| STORAGE_ERROR)?;
-        Ok(())
+        drop(connection);
+        Ok(queued.is_some_and(|name| {
+            self.remove_queued_audio(directory, &name).is_err()
+        }))
     }
 
     #[cfg(test)]

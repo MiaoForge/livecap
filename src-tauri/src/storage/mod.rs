@@ -8,6 +8,7 @@ mod usage;
 mod tests;
 
 pub use knowledge::KnowledgeUsageEntry;
+pub use recovery::RecoveryReport;
 pub use settings::Settings;
 
 use rusqlite::Connection;
@@ -56,6 +57,9 @@ impl Storage {
                 domain TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 usage TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS pending_audio_deletions (
+                name TEXT PRIMARY KEY
             );
             CREATE TABLE IF NOT EXISTS pending_meetings (
                 id TEXT PRIMARY KEY,

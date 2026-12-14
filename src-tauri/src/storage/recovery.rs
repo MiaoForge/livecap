@@ -12,7 +12,38 @@ use std::{
 };
 use uuid::Uuid;
 
+#[derive(Default, serde::Serialize)]
+pub struct RecoveryReport {
+    pub recovered: usize,
+    pub failed: usize,
+    pub deletions: usize,
+}
+
 impl Storage {
+    pub(super) fn remove_queued_audio(
+        &self,
+        directory: &Path,
+        name: &str,
+    ) -> Result<(), String> {
+        crate::records::delete_audio(directory, name)?;
+        self.connection()?
+            .execute(
+                "DELETE FROM pending_audio_deletions WHERE name=?1",
+                [name],
+            )
+            .map_err(|_| STORAGE_ERROR)?;
+        Ok(())
+    }
+
+    fn pending_deletions(&self) -> Result<Vec<String>, String> {
+        self.connection()?
+            .prepare("SELECT name FROM pending_audio_deletions")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get(0))?.collect()
+            })
+            .map_err(|_| STORAGE_ERROR.into())
+    }
+
     pub fn begin_meeting(
         &self,
         directory: &Path,
@@ -50,11 +81,27 @@ impl Storage {
         Ok(())
     }
 
-    pub fn recover_meetings(&self, directory: &Path) {
+    pub fn recover_meetings(&self, directory: &Path) -> RecoveryReport {
+        let mut report = RecoveryReport::default();
+        match self.pending_deletions() {
+            Ok(names) => {
+                for name in names {
+                    if self.remove_queued_audio(directory, &name).is_err() {
+                        report.deletions += 1;
+                    }
+                }
+            }
+            Err(_) => report.failed += 1,
+        }
         let Ok(entries) = directory.read_dir() else {
-            return;
+            report.failed += 1;
+            return report;
         };
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                report.failed += 1;
+                continue;
+            };
             let path = entry.path();
             let Some(id) = path
                 .file_name()
@@ -65,20 +112,33 @@ impl Storage {
                 continue;
             };
             if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                report.failed += 1;
                 continue;
             }
             let Ok(file) = File::options().read(true).write(true).open(&path)
             else {
+                report.failed += 1;
                 continue;
             };
-            // Another Livecap process may still be recording this meeting.
-            if file.try_lock().is_err() {
-                continue;
+            match file.try_lock() {
+                Ok(()) => (),
+                Err(std::fs::TryLockError::WouldBlock) => continue,
+                Err(_) => {
+                    report.failed += 1;
+                    continue;
+                }
             }
-            if self.recover_one(directory, id, &file).is_ok() {
-                let _ = std::fs::remove_file(path);
+            match self.recover_one(directory, id, &file) {
+                Ok(recovered) => {
+                    report.recovered += usize::from(recovered);
+                    if std::fs::remove_file(path).is_err() {
+                        report.failed += 1;
+                    }
+                }
+                Err(_) => report.failed += 1,
             }
         }
+        report
     }
 
     fn recover_one(
@@ -86,7 +146,7 @@ impl Storage {
         directory: &Path,
         id: Uuid,
         file: &File,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let row = self
             .connection()?
             .query_row(
@@ -106,24 +166,31 @@ impl Storage {
             .map_err(|_| STORAGE_ERROR)?;
         // The archive transaction may have committed before file cleanup.
         let Some((created_at, provider, language, rate)) = row else {
-            return Ok(());
+            return Ok(false);
         };
         let mut events = Vec::new();
+        let mut damaged = false;
         for line in BufReader::new(file).split(b'\n') {
             let line = line.map_err(|_| STORAGE_ERROR)?;
             // Ignore a torn final write without losing earlier confirmed text.
             if let Ok(frame) = serde_json::from_slice(&line) {
                 events.push(frame);
+            } else {
+                damaged = true;
             }
         }
         let audio = WavWriter::recover(directory, id, rate)?;
         if events.is_empty() && audio.is_none() {
+            if damaged {
+                return Err(STORAGE_ERROR.into());
+            }
             self.connection()?
                 .execute(
                     "DELETE FROM pending_meetings WHERE id=?1",
                     [id.to_string()],
                 )
                 .map_err(|_| STORAGE_ERROR)?;
+            return Ok(false);
         } else {
             self.archive_record(
                 NewRecord {
@@ -142,7 +209,7 @@ impl Storage {
                 Some(id),
             )?;
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -169,7 +236,7 @@ mod tests {
             )
             .unwrap();
         let id = journal.id;
-        let recorder = Recorder::new(journal);
+        let recorder = Recorder::new(journal, || {});
         let mut writer = WavWriter::start(&root, 16000, id).unwrap();
         writer.append(&[42; 3201]).unwrap();
         recorder.observe(&StreamEvent::Transcript(
@@ -193,7 +260,7 @@ mod tests {
             .write_all(b"{")
             .unwrap();
         let storage = Storage::open(&path).unwrap();
-        storage.recover_meetings(&root);
+        assert_eq!(storage.recover_meetings(&root).recovered, 1);
         assert!(!pending.exists());
         // Simulate a crash after commit but before journal removal.
         fs::write(&pending, b"stale").unwrap();
@@ -211,6 +278,27 @@ mod tests {
         assert_eq!(&wav[44..], &[42; 3200]);
         drop(storage);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn unreadable_content_is_retained_for_retry() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let storage = Storage::initialize(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        )
+        .unwrap();
+        let journal = storage
+            .begin_meeting(&root, "now", Provider::Soniox, Language::Zh, 16000)
+            .unwrap();
+        let path = root.join(format!("{}.pending", journal.id));
+        drop(journal);
+        fs::write(&path, b"{").unwrap();
+        assert_eq!(storage.recover_meetings(&root).failed, 1);
+        assert_eq!(fs::read(&path).unwrap(), b"{");
+        fs::write(&path, b"").unwrap();
+        assert_eq!(storage.recover_meetings(&root).failed, 0);
+        fs::remove_dir(root).unwrap();
     }
 
     #[test]
