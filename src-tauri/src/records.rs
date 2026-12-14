@@ -685,6 +685,37 @@ mod tests {
     }
 
     #[test]
+    fn journal_failure_alerts_once_without_losing_confirmed_text() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let warnings = Arc::new(AtomicUsize::new(0));
+        let count = warnings.clone();
+        let mut journal = Journal::create(&std::env::temp_dir()).unwrap();
+        // A read-only handle simulates a failed filesystem write.
+        journal.file = File::open(&journal.path).unwrap();
+        let recorder = Recorder::new(journal, move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        });
+        let frame = StreamEvent::Transcript(
+            serde_json::from_value(serde_json::json!({
+                "session_id":"one","finished":false,
+                "tokens":[{"text":"hello","is_final":true,
+                    "translation_status":"original"}]
+            }))
+            .unwrap(),
+        );
+        recorder.observe(&frame);
+        recorder.observe(&frame);
+        assert_eq!(warnings.load(Ordering::Relaxed), 1);
+        let (events, warning) = recorder.take();
+        assert_eq!(events.len(), 2);
+        assert!(warning.is_some());
+        recorder.journal.remove();
+    }
+
+    #[test]
     fn record_patch_validation_enforces_bounds_and_sanitizes_title() {
         let mut valid = RecordPatch {
             transcript_times: None,
