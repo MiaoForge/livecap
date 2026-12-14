@@ -39,8 +39,29 @@ calls. Longer prompts can increase token costs.
    analysis fails, open the record to retry with OpenAI.
 
 When microphone capture is enabled, your voice and system playback are mixed
-into one mono stream (headphones help avoid speaker echo). Restart the session
-after changing system audio devices.
+into one mono stream. Headphones help avoid speaker echo. Livecap checks default
+playback and microphone changes on Linux and Windows, and default microphone
+changes on macOS. Switching can briefly interrupt capture. If the new device is
+unavailable and capture stops, select a working device and start another
+session.
+
+Use **Ctrl+Alt+C** to copy the displayed caption pair in reading order. In
+Subtitle mode, **Ctrl+Alt+F** freezes or resumes the caption display. Audio
+capture, network transmission and billing continue while frozen. Shortcuts are
+registered during sessions on supported desktops. Use the caption window buttons
+on Wayland or when another app owns the shortcut.
+
+If an established transcription connection drops, Livecap makes up to three
+reconnection attempts per session. Capture continues into a bounded queue unless
+paused. Stopping cancels retries. Previously sent audio is never replayed, so a
+meeting with a network interruption is marked partial even when the connection
+recovers. Check the recording for missing words.
+
+**Settings → Knowledge & Storage** estimates available recording minutes using
+free disk space and the selected audio rate. During recording, Livecap checks
+both free space and the WAV size limit about every 15 seconds of active capture.
+Warnings begin at 30 minutes remaining. Other apps can consume disk space faster
+than this estimate.
 
 On Linux, Livecap captures the monitor of the default playback device (and
 optional default microphone) via PulseAudio or PipeWire's PulseAudio service.
@@ -68,6 +89,18 @@ Live summaries use your configured OpenAI key and are enabled by default for
 meetings (toggle under **Settings → Knowledge and Storage**). They update
 periodically as confirmed speech accumulates, and are finalized into archived
 notes when the meeting ends.
+
+## Finding and exporting records
+
+Search the archive by title, original speech, translation or saved notes. The
+desktop app searches locally after a short typing pause. Search ignores case and
+treats punctuation literally. Unsaved drafts are excluded.
+
+Open a record and choose **导出** for TXT or Markdown with saved notes and
+transcript. Choose original or translated SRT or WebVTT for timed captions. Only
+segments with valid start and end times are included. Sentence times within a
+segment are estimated from text length. Text-only records and free-form rewrites
+without a matching timeline support TXT and Markdown.
 
 ## Editing and analyzing records
 
@@ -146,6 +179,19 @@ examples to resolve clear cases of reversed fields. If a headword still contains
 Chinese characters, select **核对含中文的主词** on the overview to compare its
 aliases, example, and sources. This filter identifies entries for review without
 assigning a translation accuracy score.
+
+Under **学习积累**, import a UTF-8 TXT file with one term per line or a JSON
+array of strings. Preview the additions before merging. Imports skip duplicate
+spellings regardless of case. The personal list holds up to 100 terms and can be
+exported as JSON. Hit counts show how many retained original segments contain
+each term. They cover the current caption history only. Review meeting
+candidates before starting another session or closing the app. Keep a candidate
+for future sessions or dismiss it from the current list.
+
+Enabled libraries flag conflicting translations for shared names and aliases.
+Open a term to edit its translation and up to eight aliases. Changes apply to
+future sessions. Regenerating a library can replace manual corrections. A 90-day
+reminder uses the library update date, which manual edits leave intact.
 
 Automatic speech recognition favors terms related to the meeting topic. For
 equally relevant entries, it alternates between subtopics. Manually selected
