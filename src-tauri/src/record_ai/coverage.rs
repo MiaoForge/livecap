@@ -288,10 +288,15 @@ mod tests {
                     assert_eq!(tail["timestamp"], "01:39");
                 }
                 assert_eq!(data["include_notes"], request == 2);
+                let point = if request > 0 {
+                    "closing decision"
+                } else {
+                    "opening"
+                };
                 let mut generated = json!({
                     "title":"Planning","notes":"Closing decision [S2]",
                     "timeline":[{"sourceId":tail["id"],"title":"Decision",
-                        "summary":if request>0 {"closing decision"}else{"opening"},
+                        "summary":point,
                         "details":[]}],
                 });
                 if fail_second && request == 1 {

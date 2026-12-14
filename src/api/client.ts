@@ -44,6 +44,7 @@ export type Usage = {
   incomplete: boolean;
 };
 export const analysisLabels = {
+  saved: "已有纪要",
   running: "整理中",
   interrupted: "整理中断",
   failed: "整理失败",

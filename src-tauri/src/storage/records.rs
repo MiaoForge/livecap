@@ -119,12 +119,16 @@ impl Storage {
             .prepare(
                 "SELECT id, title, created_at, duration_ms,
                         audio_file IS NOT NULL, error IS NOT NULL,
-                        (SELECT state FROM record_analysis WHERE record_id=records.id)
+                        COALESCE((SELECT state FROM record_analysis
+                                  WHERE record_id=records.id),
+                                 CASE WHEN notes<>'' THEN 'saved' END)
                  FROM records
                  UNION ALL
                  SELECT -t.id, COALESCE(e.title, '已保存字幕'),
                         t.created_at, 0, 0, 0,
-                        (SELECT state FROM record_analysis WHERE record_id=-t.id)
+                        COALESCE((SELECT state FROM record_analysis
+                                  WHERE record_id=-t.id),
+                                 CASE WHEN e.notes<>'' THEN 'saved' END)
                  FROM transcripts t
                  LEFT JOIN legacy_record_edits e ON e.id = t.id
                  ORDER BY created_at DESC, id DESC",
@@ -202,11 +206,14 @@ impl Storage {
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
         if patch.transcript_text.is_some() {
             let previous = read_record(&transaction, id)?;
-            transaction.execute(
-                "UPDATE record_analysis SET state='stale'
-                 WHERE record_id=?1 AND state IN ('complete','timeline','provisional')",
-                [id]
-            ).map_err(|_|STORAGE_ERROR)?;
+            transaction
+                .execute(
+                    "UPDATE record_analysis SET state='stale'
+                 WHERE record_id=?1
+                 AND state IN ('complete','timeline','provisional')",
+                    [id],
+                )
+                .map_err(|_| STORAGE_ERROR)?;
             // A later free-form rewrite invalidates the paragraph mapping.
             transaction
                 .execute(
@@ -599,7 +606,7 @@ fn read_record(
                 |row| {
                     Ok(RecordDetail {
                         draft: None,
-                        analysis_state:None,
+                        analysis_state: None,
                         transcript_times: Vec::new(),
                         summary: legacy_summary(row)?,
                         notes: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
@@ -624,7 +631,7 @@ fn read_record(
                 |row| {
                     Ok(RecordDetail {
                         draft: None,
-                        analysis_state:None,
+                        analysis_state: None,
                         transcript_times: Vec::new(),
                         summary: record_summary(row)?,
                         notes: row.get(8)?,

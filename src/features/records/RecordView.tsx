@@ -100,6 +100,7 @@ export function RecordView({
     [transcriptDraft, setTranscriptDraft] = useState(
       r.draft?.transcriptText ?? "",
     );
+  const [confirmAnalysis, setConfirmAnalysis] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const askTrigger = useRef<HTMLButtonElement>(null);
   function closeQuestion() {
@@ -410,6 +411,33 @@ export function RecordView({
   }
   return (
     <div className="native-record">
+      {confirmAnalysis && (
+        <Dialog
+          title="生成纪要与时间线"
+          close={() => setConfirmAnalysis(false)}
+        >
+          <p>
+            将已保存的转写发送给
+            OpenAI。长会议会分段请求并合并，可能产生多次费用。
+          </p>
+          {r.notes.trim() && (
+            <p>生成成功后会替换当前纪要，请先保留需要的内容。</p>
+          )}
+          <div className="dialog-actions">
+            <button onClick={() => setConfirmAnalysis(false)}>取消</button>
+            <button
+              className="primary"
+              disabled={summarizing}
+              onClick={() => {
+                setConfirmAnalysis(false);
+                void generateNotes();
+              }}
+            >
+              确认生成
+            </button>
+          </div>
+        </Dialog>
+      )}
       {draft.leave && (
         <Dialog title="保存修改后离开？" close={draft.cancel}>
           <p>保留草稿后，下次打开这条记录可以继续编辑。</p>
@@ -619,7 +647,7 @@ export function RecordView({
                 {summaryStatus?.total
                   ? summaryStatus.done === summaryStatus.total
                     ? "正在合并各段要点…"
-                    : `会议分段整理中，已完成 ${summaryStatus.done} / ${summaryStatus.total}`
+                    : `分段整理已完成 ${summaryStatus.done} / ${summaryStatus.total}`
                   : "正在整理会议记录…"}
               </p>
             ) : analysisMessage ? (
@@ -628,7 +656,7 @@ export function RecordView({
                 <button
                   className="ghost small"
                   disabled={editing || editingTranscript || !transcript.trim()}
-                  onClick={() => void generateNotes()}
+                  onClick={() => setConfirmAnalysis(true)}
                 >
                   用 OpenAI 重新生成纪要与时间线
                 </button>
@@ -682,7 +710,7 @@ export function RecordView({
                   <button
                     className="primary"
                     disabled={summarizing}
-                    onClick={() => void generateNotes()}
+                    onClick={() => setConfirmAnalysis(true)}
                   >
                     {summarizing ? "正在整理…" : "生成纪要与时间线"}
                   </button>
@@ -731,7 +759,7 @@ export function RecordView({
                     <button
                       className="small"
                       disabled={summarizing || !transcript.trim()}
-                      onClick={() => void generateNotes()}
+                      onClick={() => setConfirmAnalysis(true)}
                     >
                       {summarizing ? "正在整理…" : "重新整理图文纪要"}
                     </button>
@@ -746,7 +774,7 @@ export function RecordView({
                 <button
                   className="primary"
                   disabled={summarizing || !transcript.trim()}
-                  onClick={() => void generateNotes()}
+                  onClick={() => setConfirmAnalysis(true)}
                 >
                   {summarizing ? "正在整理…" : "生成纪要与时间线"}
                 </button>

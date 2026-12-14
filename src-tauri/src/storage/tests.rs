@@ -946,6 +946,8 @@ fn drafts_are_local_and_cleared_only_for_saved_fields() {
             },
         )
         .unwrap();
+    let item = storage.list_records().unwrap().remove(0);
+    assert_eq!(item.analysis_state.as_deref(), Some("saved"));
     let remaining = saved.draft.unwrap();
     assert!(remaining.notes.is_none());
     assert_eq!(remaining.transcript_text.as_deref(), Some("unsaved"));
