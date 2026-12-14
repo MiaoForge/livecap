@@ -41,24 +41,37 @@ struct Slot {
     active: Option<Active>,
     terms: Option<Arc<SessionTerms>>,
     closing: bool,
+    followups: usize,
 }
 
 impl Slot {
-    fn finish(&mut self) -> bool {
+    fn finish(&mut self, followup: bool) {
         let Some(active) = self.active.take() else {
-            return false;
+            return;
         };
         if active.mode == SessionMode::Subtitle {
             self.terms = None;
         }
-        active.close_main
+        self.followups += usize::from(followup);
+    }
+
+    fn should_close(&self) -> bool {
+        self.closing && self.active.is_none() && self.followups == 0
+    }
+
+    fn request_close(&mut self) -> bool {
+        // A second close can skip analysis, never local recording finalization.
+        if self.active.is_none() && (self.closing || self.followups == 0) {
+            return false;
+        }
+        self.closing = true;
+        true
     }
 }
 
 struct Active {
     stop: Option<oneshot::Sender<()>>,
     capture_stop: Arc<AtomicBool>,
-    close_main: bool,
     mode: SessionMode,
     listening: bool,
     audio: Weak<AudioFeed>,
@@ -234,7 +247,6 @@ impl Sessions {
         slot.active = Some(Active {
             stop: Some(stop),
             capture_stop: capture_stop.clone(),
-            close_main: false,
             mode,
             listening: false,
             audio: Arc::downgrade(&audio),
@@ -353,36 +365,26 @@ impl Sessions {
                 &mut result,
             );
             let sessions = app.state::<Sessions>();
-            let mut close_main = false;
+            let followup = summarize_id.is_some()
+                || (learn_auth.is_some() && learned_from.is_some());
             if let Ok(mut slot) = sessions.0.lock() {
-                close_main = slot.finish();
+                slot.finish(followup);
+                if slot.closing && slot.followups > 0 {
+                    notify_closing(&app);
+                }
                 match result {
                     Ok(()) => status(&app, "idle", None),
                     Err(message) => status(&app, "error", Some(message)),
                 }
             }
-            if close_main {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.destroy();
-                }
-                return;
-            }
             if let Some(id) = summarize_id {
-                let _ = app.emit(
-                    "record-summary-status",
-                    serde_json::json!({"id":id,"running":true}),
-                );
-                let outcome = crate::commands::records::summarize_record(
+                let _ = crate::commands::records::summarize_record(
                     &app,
                     &app.state::<Storage>(),
                     id,
                     include_notes,
                 )
                 .await;
-                let _ = app.emit(
-                    "record-summary-status",
-                    serde_json::json!({"id":id,"running":false,"error":outcome.err()}),
-                );
             }
             if let (Some(auth), Some(transcript)) = (learn_auth, learned_from) {
                 let outcome = learn_from_meeting(&app, auth, transcript).await;
@@ -392,6 +394,15 @@ impl Sessions {
                     Err(error) => format!("会后术语补充未完成。{error}"),
                 };
                 let _ = app.emit("knowledge-learning", message);
+            }
+            let close = sessions.0.lock().is_ok_and(|mut slot| {
+                if followup {
+                    slot.followups -= 1;
+                }
+                slot.should_close()
+            });
+            if close && let Some(window) = app.get_webview_window("main") {
+                let _ = window.destroy();
             }
         });
         Ok(())
@@ -423,12 +434,14 @@ impl Sessions {
         let Ok(mut slot) = self.0.lock() else {
             return false;
         };
-        let Some(active) = slot.active.as_mut() else {
+        if !slot.request_close() {
             return false;
-        };
-        active.close_main = true;
-        request_stop(app, active);
-        slot.closing = true;
+        }
+        if let Some(active) = slot.active.as_mut() {
+            request_stop(app, active);
+        } else {
+            notify_closing(app);
+        }
         true
     }
 
@@ -567,6 +580,10 @@ fn finalize_archive(
         }
     }
     (None, None)
+}
+
+fn notify_closing(app: &AppHandle) {
+    let _ = app.emit("meeting-close-pending", ());
 }
 
 fn request_stop(app: &AppHandle, active: &mut Active) {
@@ -818,18 +835,36 @@ mod tests {
             active: Some(Active {
                 stop: None,
                 capture_stop: Arc::new(AtomicBool::new(true)),
-                close_main: true,
                 mode: SessionMode::Subtitle,
                 listening: false,
                 audio: Weak::new(),
             }),
             terms: Some(Arc::new(SessionTerms::new("one".into(), &[], |_| {}))),
             closing: true,
+            followups: 0,
         };
         let terms = Arc::downgrade(slot.terms.as_ref().unwrap());
-        assert!(slot.finish());
+        assert!(slot.request_close());
+        slot.finish(false);
+        assert!(slot.should_close());
         assert!(terms.upgrade().is_none());
         assert!(slot.active.is_none());
+    }
+
+    #[test]
+    fn close_waits_for_all_meetings_but_allows_skipping_analysis() {
+        let mut slot = Slot {
+            followups: 2,
+            ..Slot::default()
+        };
+        assert!(slot.request_close());
+        assert!(!slot.should_close());
+        slot.followups -= 1;
+        assert!(!slot.should_close());
+        assert!(!slot.request_close());
+        slot.followups -= 1;
+        assert!(slot.should_close());
+        assert!(!Slot::default().request_close());
     }
 
     #[test]
@@ -840,7 +875,6 @@ mod tests {
         let mut active = Active {
             stop: Some(stop),
             capture_stop: Arc::new(AtomicBool::new(false)),
-            close_main: false,
             mode: SessionMode::Meeting,
             listening: false,
             audio: Arc::downgrade(&feed),

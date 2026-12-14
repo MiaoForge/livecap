@@ -66,7 +66,6 @@ pub fn run() {
                 let _ = window.hide();
             }
             ("main", WindowEvent::CloseRequested { api, .. }) => {
-                window.state::<Generation>().cancel();
                 if window
                     .state::<Sessions>()
                     .close_when_stopped(window.app_handle())

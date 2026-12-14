@@ -90,8 +90,9 @@ snapshots to the independent overlay window (`CaptionWindow`, loaded via
     `list_usage`, `list_knowledge_usage`, `storage_info`, `open_storage_folder`
 - **Backend → Frontend events**: `session-status`, `transcript`, `audio-level`,
   `translation-warning`, `session-usage`, `session-terms`, `session-summary`,
-  `records-updated`, `record-summary-status`, `usage-updated`,
-  `knowledge-progress`, `knowledge-updated`, `knowledge-learning`
+  `records-updated`, `record-summary-status`, `meeting-close-pending`,
+  `usage-updated`, `knowledge-progress`, `knowledge-updated`,
+  `knowledge-learning`
 - **Window-to-window events**: `livecap-caption-state`, `livecap-caption-ready`,
   `livecap-stop-request`
 

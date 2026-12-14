@@ -111,6 +111,26 @@ pub async fn summarize_record(
     id: i64,
     include_notes: bool,
 ) -> Result<RecordDetail, String> {
+    let _ = app.emit(
+        "record-summary-status",
+        serde_json::json!({"id":id,"running":true}),
+    );
+    let outcome = analyze_record(app, storage, id, include_notes).await;
+    let _ = app.emit(
+        "record-summary-status",
+        serde_json::json!({
+            "id":id,"running":false,"error":outcome.as_ref().err()
+        }),
+    );
+    outcome
+}
+
+async fn analyze_record(
+    app: &AppHandle,
+    storage: &Storage,
+    id: i64,
+    include_notes: bool,
+) -> Result<RecordDetail, String> {
     let record = storage.get_record(id)?;
     let input = record_ai::Input::from_record(&record)?;
     let settings = storage.load_settings()?;

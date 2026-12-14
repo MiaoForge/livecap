@@ -210,6 +210,12 @@ export function Workspace() {
           setSummaryStatus((current) => ({ ...current, [id]: summary }));
         },
       ),
+      listen("meeting-close-pending", () =>
+        notify(
+          "正在完成会后整理，完成后自动退出。再次关闭将跳过等待，已发出的请求可能计费。",
+          "warning",
+        ),
+      ),
       listen("usage-updated", history.invalidate),
       listen<string>("knowledge-learning", (e) => notify(e.payload, "info")),
       listen("knowledge-updated", () => void refreshLibraries().catch(fail)),

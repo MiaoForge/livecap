@@ -33,7 +33,10 @@ calls. Longer prompts can increase token costs.
    Soniox still bills for connection duration while paused; see its
    [keepalive docs](https://docs.soniox.com/stt/rt/connection-keepalive).)
 5. Stop the session from the app or caption window. Closing the caption window
-   hides it.
+   hides it. Closing the main window stops recording, saves the meeting, and
+   waits for automatic follow-up tasks. Once local saving finishes, close again
+   to exit early. Requests already sent may still incur charges. If final
+   analysis fails, open the record to retry with OpenAI.
 
 When microphone capture is enabled, your voice and system playback are mixed
 into one mono stream (headphones help avoid speaker echo). Restart the session

@@ -14,10 +14,12 @@ function render(
   audioAvailable: boolean,
   transcriptEvents: TranscriptFrame[] = [],
   nativePlayback = false,
+  summaryStatus?: { running: boolean; error?: string },
 ) {
   return renderToStaticMarkup(
     <RecordView
       nativePlayback={nativePlayback}
+      summaryStatus={summaryStatus}
       record={{
         id: 17,
         title: "Long meeting",
@@ -28,7 +30,7 @@ function render(
         audioAvailable,
         error: null,
         usage: null,
-        notes: "",
+        notes: summaryStatus ? "已有会中摘要" : "",
         transcriptEvents,
         legacyContent: null,
       }}
@@ -86,4 +88,17 @@ it("never initializes WebKit media when Linux opens a recording", () => {
   expect(html).not.toContain("recording://");
   expect(html).toContain("↓ 下载");
   expect(html).not.toMatch(/aria-label="播放录音"[^>]*disabled/);
+});
+
+it("shows final analysis progress and retry even with provisional notes", () => {
+  expect(render(false, [], false, { running: true })).toContain(
+    "正在整理会议记录",
+  );
+  const failed = render(false, [], false, {
+    running: false,
+    error: "连接中断",
+  });
+  expect(failed).toContain("连接中断");
+  expect(failed).toContain("用 OpenAI 重新生成纪要与时间线");
+  expect(failed).toContain("已有会中摘要");
 });

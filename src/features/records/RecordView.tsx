@@ -539,6 +539,20 @@ export function RecordView({
             </button>
           </div>
           <div key={tab} className="native-document-scroll">
+            {summarizing ? (
+              <p role="status">正在整理会议记录…</p>
+            ) : summaryStatus?.error ? (
+              <div>
+                <p role="alert">{summaryStatus.error}</p>
+                <button
+                  className="ghost small"
+                  disabled={editing || !transcript.trim()}
+                  onClick={() => void generateNotes()}
+                >
+                  用 OpenAI 重新生成纪要与时间线
+                </button>
+              </div>
+            ) : null}
             {overview ? (
               <RecordOverview
                 overview={overview}
@@ -591,9 +605,6 @@ export function RecordView({
                   >
                     {summarizing ? "正在整理…" : "生成纪要与时间线"}
                   </button>
-                  {summaryStatus?.error && (
-                    <ErrorNotice message={summaryStatus.error} />
-                  )}
                 </div>
               )
             ) : editing && tab === "minutes" ? (
@@ -657,9 +668,6 @@ export function RecordView({
                 >
                   {summarizing ? "正在整理…" : "生成纪要与时间线"}
                 </button>
-                {summaryStatus?.error && (
-                  <ErrorNotice message={summaryStatus.error} />
-                )}
               </div>
             )}
           </div>
