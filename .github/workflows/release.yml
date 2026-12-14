@@ -111,8 +111,12 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  linux:
+    needs: plan
+    uses: ./.github/workflows/linux.yml
+
   publish:
-    needs: [plan, package]
+    needs: [plan, package, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -140,7 +144,7 @@ jobs:
           pattern: livecap-*
           merge-multiple: true
           path: release-assets
-      - name: Publish both platforms and update the feed
+      - name: Publish desktop packages and update the feed
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release.mjs publish

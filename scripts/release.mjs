@@ -82,6 +82,10 @@ export function prepareRelease(directory, tag, notes, baseUrl) {
     },
   };
   const assets = [windows, windows + ".sig", dmg, mac, mac + ".sig"];
+  assets.push(
+    single(directory, ".AppImage"),
+    single(directory, ".pkg.tar.zst"),
+  );
   return { manifest, assets };
 }
 

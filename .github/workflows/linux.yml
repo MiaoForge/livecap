@@ -1,0 +1,101 @@
+name: Linux packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: desktop
+          save-if: "false"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev \
+            libpulse-dev libxdo-dev libssl-dev libayatana-appindicator3-dev \
+            librsvg2-dev libfuse2t64 file
+      - run: npm ci
+      - name: Build portable application
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+          NO_STRIP: "true"
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]
+          version=${TAG#v}
+          config=$(jq -nc --arg v "${version/-rc/-rc.}" '{version:$v}')
+          npm run tauri -- build --ci --bundles appimage \
+            --config "$config" -- --locked
+          mkdir -p release-assets
+          cp src-tauri/target/release/bundle/appimage/*.AppImage release-assets/
+          release-assets/*.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+      - uses: actions/upload-artifact@v7
+        with:
+          name: livecap-appimage
+          path: release-assets/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-binary
+          path: src-tauri/target/release/livecap
+          if-no-files-found: error
+          overwrite: true
+
+  arch:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:base-devel
+    steps:
+      - run: |
+          pacman -Syu --noconfirm --needed git desktop-file-utils \
+            webkit2gtk-4.1 pipewire-pulse gnome-keyring xdg-utils
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-binary
+          path: src-tauri/target/release
+      - name: Build Arch package as an unprivileged user
+        run: |
+          ldd src-tauri/target/release/livecap > libs.txt
+          if grep "not found" libs.txt; then exit 1; fi
+          useradd -m builder
+          mkdir release-assets
+          chown builder release-assets
+          runuser -u builder -- bash scripts/package-arch.sh "$TAG"
+          pacman -Qip release-assets/*.pkg.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: livecap-arch
+          path: release-assets/*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

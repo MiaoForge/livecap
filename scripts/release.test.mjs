@@ -26,6 +26,8 @@ const tag = "v0.2.0-rc2";
 const exe = "Livecap_0.2.0-rc.2_x64-setup.exe";
 const archive = "Livecap.app.tar.gz";
 const dmg = "Livecap_0.2.0-rc.2_aarch64.dmg";
+const appImage = "Livecap_0.2.0-rc.2_amd64.AppImage";
+const arch = "livecap-0.2.0rc2-1-x86_64.pkg.tar.zst";
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 let root, directory, notes;
 beforeEach(() => {
@@ -45,6 +47,8 @@ beforeEach(() => {
   }
   stage(root, directory, false);
   stage(root, directory, true);
+  for (const name of [appImage, arch])
+    writeFileSync(join(directory, name), "package");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -94,6 +98,8 @@ it("publishes both signed platforms before updating the channel", () => {
     archive,
     archive + ".sig",
     dmg,
+    appImage,
+    arch,
     "latest.json",
   ])
     expect(version).toContain(join(directory, name));
@@ -109,6 +115,15 @@ it("publishes both signed platforms before updating the channel", () => {
       url: `https://github.com/owner/repo/releases/download/${tag}/${file}`,
     });
   }
+});
+
+it.each([arch, appImage])("blocks a release missing %s", (name) => {
+  rmSync(join(directory, name));
+  const run = vi.fn().mockReturnValue("");
+  expect(() => publish(directory, tag, notes, env, run)).toThrow(
+    "Expected one",
+  );
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
 it("does not publish if either platform is incomplete", () => {

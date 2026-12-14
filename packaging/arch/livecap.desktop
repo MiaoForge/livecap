@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Livecap
+Comment=Record audio and display live bilingual captions
+Comment[zh_CN]=录制音频并显示实时双语字幕
+Exec=livecap
+Icon=livecap
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
+StartupWMClass=livecap
