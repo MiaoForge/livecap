@@ -144,3 +144,16 @@ pub async fn open_knowledge_source(
     .await
     .map_err(|_| "无法打开来源链接。".to_string())?
 }
+
+#[tauri::command]
+pub async fn revise_term(
+    storage: State<'_, Storage>,
+    generation: State<'_, Generation>,
+    library_id: String,
+    term: String,
+    translation: String,
+    aliases: Vec<String>,
+) -> Result<KnowledgeCache, String> {
+    generation
+        .edit(|| storage.revise_term(&library_id, &term, &translation, aliases))
+}

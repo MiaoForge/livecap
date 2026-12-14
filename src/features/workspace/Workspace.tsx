@@ -817,6 +817,14 @@ export function Workspace() {
                   onGenerating={setGenerating}
                   openSettings={() => nav("settings", "connection")}
                   learned={learned}
+                  captions={page === "knowledge" ? captions : undefined}
+                  dismiss={async (term) => {
+                    await api("dismiss_learned_term", {
+                      sessionId: captions.sessionId,
+                      term,
+                    });
+                    setLearned((old) => old.filter((t) => t.term !== term));
+                  }}
                   settings={settings}
                   onSettings={setSettings}
                 />

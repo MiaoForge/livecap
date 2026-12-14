@@ -954,3 +954,23 @@ fn drafts_are_local_and_cleared_only_for_saved_fields() {
     storage.delete_record(id, &std::env::temp_dir()).unwrap();
     assert!(storage.save_draft(id, draft()).is_err());
 }
+
+#[test]
+fn revising_a_term_preserves_sources_and_rejects_invalid_aliases() {
+    let db =
+        Storage::initialize(Connection::open_in_memory().unwrap()).unwrap();
+    db.replace_knowledge(sample_cache(&["AST"])).unwrap();
+    let library = db.list_knowledge_libraries().unwrap().remove(0);
+    let edit = |aliases| db.revise_term(&library.id, "AST", "语法树", aliases);
+    edit(vec!["Syntax Tree".into()]).unwrap();
+    assert!(edit(vec!["ast".into()]).is_err());
+    assert!(edit(vec!["--flag".into()]).is_err());
+    let stored = db.load_knowledge().unwrap().unwrap();
+    assert_eq!(stored.entries[0].translation, "语法树");
+    assert_eq!(stored.entries[0].aliases, ["Syntax Tree"]);
+    assert_eq!(
+        stored.entries[0].source_urls,
+        library.cache.entries[0].source_urls
+    );
+    assert_eq!(stored.updated_at, library.cache.updated_at);
+}

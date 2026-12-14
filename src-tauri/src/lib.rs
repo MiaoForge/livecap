@@ -110,6 +110,7 @@ pub fn run() {
             commands::knowledge::generate_knowledge,
             commands::knowledge::cancel_knowledge,
             commands::knowledge::set_knowledge_enabled,
+            commands::knowledge::revise_term,
             commands::knowledge::remove_knowledge_entry,
             commands::knowledge::clear_knowledge,
             commands::knowledge::open_knowledge_source,

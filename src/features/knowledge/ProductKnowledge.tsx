@@ -1,3 +1,8 @@
+import { Dialog } from "../../components/Dialog";
+import { downloadBlob } from "../../lib/format";
+import type { CaptionState } from "../../domain/captions";
+import { additions, conflicts, stale, hitCount } from "./vocabulary";
+import { TermEditor } from "./TermEditor";
 import { ErrorNotice } from "../../components/Notifications";
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -47,6 +52,8 @@ export function ProductKnowledge({
   onGenerating,
   openSettings,
   learned,
+  captions,
+  dismiss,
   settings,
   onSettings,
 }: {
@@ -62,9 +69,29 @@ export function ProductKnowledge({
   onGenerating: (b: boolean) => void;
   openSettings: () => void;
   learned: LearnedTerm[];
+  captions?: CaptionState;
+  dismiss?: (term: string) => Promise<void>;
   settings: Settings;
   onSettings: (s: Settings) => void;
 }) {
+  const [pending, setPending] = useState<string[] | null>(null);
+  const [now] = useState(Date.now);
+  const ambiguous = useMemo(
+    () =>
+      conflicts(
+        libraries
+          .filter((l) => l.cache.enabled)
+          .flatMap((l) => l.cache.entries),
+      ),
+    [libraries],
+  );
+  const sources = useMemo(
+    () =>
+      captions?.confirmed
+        .filter((s) => s.lane === "original")
+        .map((s) => s.text) ?? [],
+    [captions?.confirmed],
+  );
   const [tab, setTab] = useState("library"),
     [preparing, setPreparing] = useState(!cache),
     [domain, setDomain] = useState(cache?.domain ?? "编程"),
@@ -201,15 +228,30 @@ export function ProductKnowledge({
       onGenerating(false);
     }
   }
-  async function keep(term: string) {
+  async function readTerms(file: File) {
+    try {
+      if (file.size > 128 * 1024) throw new Error("词表文件不能超过 128 KB。");
+      setPending(
+        additions(
+          settings.terms,
+          await file.text(),
+          file.name.toLowerCase().endsWith(".json"),
+        ),
+      );
+    } catch (error) {
+      fail(error);
+    }
+  }
+  async function saveTerms(terms: string[]) {
     setWorking(true);
     try {
       const next = {
         ...settings,
-        terms: Array.from(new Set([...settings.terms, term])),
+        terms,
       };
       await api("save_settings", { settings: next });
       onSettings(next);
+      setPending(null);
     } catch (e) {
       fail(e);
     } finally {
@@ -304,6 +346,16 @@ export function ProductKnowledge({
             ＋ 准备领域
           </button>
         )}
+        {!cache && preparing && (
+          <button
+            onClick={() => {
+              setTab("learning");
+              setPreparing(false);
+            }}
+          >
+            学习积累
+          </button>
+        )}
         {cache && preparing && (
           <button className="ghost" onClick={() => setPreparing(false)}>
             返回知识库
@@ -345,7 +397,12 @@ export function ProductKnowledge({
                 >
                   <strong>{library.cache.domain}</strong>
                   <span>{library.cache.focus || "通用领域资料"}</span>
-                  <small>{library.cache.entries.length} 条词汇</small>
+                  <small>
+                    {library.cache.entries.length} 条词汇 ·
+                    {library.cache.updatedAt.slice(0, 10)}
+                    {stale(library.cache.updatedAt, now) &&
+                      " · 已满 90 天，建议复核"}
+                  </small>
                 </button>
                 <button
                   className="knowledge-library-toggle"
@@ -366,6 +423,19 @@ export function ProductKnowledge({
         <p className="knowledge-session-notice" role="status">
           会议进行中，新准备的知识库将在下次会话生效。
         </p>
+      )}
+      {!!ambiguous.length && (
+        <details className="knowledge-session-notice">
+          <summary>
+            已启用领域中有 {ambiguous.length} 个词或别名存在不同译法
+          </summary>
+          <p>可在对应术语详情中核对译法和别名，或停用不需要的领域。</p>
+          {ambiguous.map(([term, translations]) => (
+            <p key={term}>
+              {term} · {[...translations].join(" / ")}
+            </p>
+          ))}
+        </details>
       )}
       {preparing ? (
         <div className="knowledge-prepare">
@@ -515,7 +585,7 @@ export function ProductKnowledge({
             <button
               className={tab === "library" ? "active" : ""}
               aria-pressed={tab === "library"}
-              onClick={() => setTab("library")}
+              onClick={() => (cache ? setTab("library") : setPreparing(true))}
             >
               领域资料 <span>{cache?.entries.length || 0}</span>
             </button>
@@ -685,6 +755,15 @@ export function ProductKnowledge({
                       )}
                       <h3>字幕表达</h3>
                       <p>{entry.translation}</p>
+                      {libraryId && (
+                        <TermEditor
+                          key={libraryId + entry.term}
+                          libraryId={libraryId}
+                          entry={entry}
+                          save={onCache}
+                          fail={fail}
+                        />
+                      )}
                       {entry.example && (
                         <>
                           <h3>英文例句（模型生成）</h3>
@@ -804,6 +883,58 @@ export function ProductKnowledge({
                   会话中重复出现的技术词会成为候选；保留后，后续会话会继续使用。
                 </p>
               </section>
+              <div className="vocabulary-tools">
+                <label>
+                  导入词表
+                  <input
+                    type="file"
+                    accept=".txt,.json"
+                    disabled={working}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (file) void readTerms(file);
+                    }}
+                  />
+                </label>
+                <button
+                  disabled={!settings.terms.length}
+                  onClick={() =>
+                    downloadBlob(
+                      new Blob([JSON.stringify(settings.terms, null, 2)], {
+                        type: "application/json",
+                      }),
+                      "livecap-terms.json",
+                    )
+                  }
+                >
+                  导出 JSON
+                </button>
+              </div>
+              {pending && (
+                <Dialog title="合并个人词汇" close={() => setPending(null)}>
+                  <p>已跳过重复项，将新增 {pending.length} 个词汇。</p>
+                  <p className="import-preview">{pending.join(" · ")}</p>
+                  <div className="dialog-actions">
+                    <button disabled={working} onClick={() => setPending(null)}>
+                      取消
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={working || !pending.length}
+                      onClick={() =>
+                        void saveTerms([...settings.terms, ...pending])
+                      }
+                    >
+                      合并保存
+                    </button>
+                  </div>
+                </Dialog>
+              )}
+              <p className="hint">
+                支持每行一词的 TXT 和 JSON 字符串数组。 命中按最近保留的{" "}
+                {sources.length} 段已确认原文统计。
+              </p>
               <h3 className="learning-heading">
                 已保留 · {settings.terms.length}
               </h3>
@@ -811,7 +942,17 @@ export function ProductKnowledge({
                 {settings.terms.map((t) => (
                   <div key={t}>
                     <b>{t}</b>
-                    <small>个人词汇</small>
+                    <small>命中 {hitCount(t, sources)} 段</small>
+                    <button
+                      className="ghost"
+                      disabled={working}
+                      aria-label={"移除词汇 " + t}
+                      onClick={() =>
+                        void saveTerms(settings.terms.filter((v) => v !== t))
+                      }
+                    >
+                      移除
+                    </button>
                   </div>
                 ))}
               </div>
@@ -830,12 +971,30 @@ export function ProductKnowledge({
                     </div>
                     <button
                       disabled={
-                        working || settings.terms.includes(t.term) || !t.active
+                        working ||
+                        settings.terms.some(
+                          (v) => v.toLowerCase() === t.term.toLowerCase(),
+                        )
                       }
-                      onClick={() => void keep(t.term)}
+                      onClick={() =>
+                        void saveTerms([...settings.terms, t.term])
+                      }
                     >
-                      {settings.terms.includes(t.term) ? "已保留" : "保留词汇"}
+                      {settings.terms.some(
+                        (v) => v.toLowerCase() === t.term.toLowerCase(),
+                      )
+                        ? "已保留"
+                        : "保留词汇"}
                     </button>
+                    {dismiss && (
+                      <button
+                        className="ghost"
+                        disabled={working}
+                        onClick={() => void dismiss(t.term).catch(fail)}
+                      >
+                        忽略
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

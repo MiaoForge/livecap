@@ -40,6 +40,53 @@ impl Storage {
         id: &str,
         enabled: bool,
     ) -> Result<KnowledgeCache, String> {
+        self.modify_library(id, |cache| {
+            cache.enabled = enabled && !cache.entries.is_empty();
+            Ok(())
+        })
+    }
+
+    pub fn revise_term(
+        &self,
+        id: &str,
+        term: &str,
+        translation: &str,
+        aliases: Vec<String>,
+    ) -> Result<KnowledgeCache, String> {
+        let translation = translation.trim();
+        if translation.is_empty()
+            || translation.chars().count() > 100
+            || translation.chars().any(char::is_control)
+        {
+            return Err("字幕译法须为 1 至 100 个字符的单行文字。".into());
+        }
+        let mut seen = std::collections::HashSet::from([term.to_lowercase()]);
+        if aliases.len() > 8
+            || aliases.iter().any(|alias| {
+                !crate::knowledge::valid_spoken_term(alias)
+                    || !seen.insert(alias.trim().to_lowercase())
+            })
+        {
+            return Err("最多填写 8 个不同的口语别名，不能与主词重复。".into());
+        }
+        self.modify_library(id, |cache| {
+            let entry = cache
+                .entries
+                .iter_mut()
+                .find(|e| e.term == term)
+                .ok_or("词条已不存在，请刷新知识库。")?;
+            entry.translation = translation.into();
+            entry.aliases =
+                aliases.into_iter().map(|s| s.trim().into()).collect();
+            Ok(())
+        })
+    }
+
+    fn modify_library(
+        &self,
+        id: &str,
+        edit: impl FnOnce(&mut KnowledgeCache) -> Result<(), String>,
+    ) -> Result<KnowledgeCache, String> {
         let mut connection = self.connection()?;
         let transaction =
             connection.transaction().map_err(|_| STORAGE_ERROR)?;
@@ -53,7 +100,7 @@ impl Storage {
             .map_err(|_| STORAGE_ERROR)?
             .ok_or("知识领域不存在。")?;
         let mut cache = decode_knowledge(&data)?;
-        cache.enabled = enabled && !cache.entries.is_empty();
+        edit(&mut cache)?;
         let encoded =
             serde_json::to_string(&cache).map_err(|_| STORAGE_ERROR)?;
         transaction
